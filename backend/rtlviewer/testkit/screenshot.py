@@ -112,13 +112,20 @@ def main(
             "scope: el.dataset.scopePath, "
             "netCount: Number(el.dataset.netCount||0), "
             "edgeCount: Number(el.dataset.edgeCount||0), "
+            "instanceCount: Number(el.dataset.instanceCount||0), "
+            "logicRegionCount: Number(el.dataset.logicRegionCount||0), "
             "layoutReady: el.dataset.layoutReady === '1'"
             "} : null; }"
         )
         if meta is not None:
             import json
             meta_path.write_text(json.dumps(meta, indent=2) + "\n")
-            console.print(f"[dim]  + {meta_path} (scope={meta['scope']} nets={meta['netCount']} edges={meta['edgeCount']})[/dim]")
+            console.print(
+                f"[dim]  + {meta_path} (scope={meta['scope']} "
+                f"instances={meta['instanceCount']} "
+                f"logic_regions={meta['logicRegionCount']} "
+                f"nets={meta['netCount']} edges={meta['edgeCount']})[/dim]"
+            )
 
         browser.close()
 

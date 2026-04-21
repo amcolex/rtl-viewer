@@ -42,6 +42,7 @@ export type EndpointRole = "driver" | "load" | "bidir";
 
 export interface NetEndpoint {
   instance_id: string | null;
+  logic_region_id: string | null;
   boundary: boolean;
   port: string;
   bit_range: [number, number] | null;
@@ -57,10 +58,29 @@ export interface Net {
   endpoints: NetEndpoint[];
 }
 
+export type LogicRegionKind =
+  | "always_ff"
+  | "always_comb"
+  | "always_latch"
+  | "always"
+  | "initial"
+  | "final"
+  | "assign"
+  | "generate";
+
+export interface LogicRegion {
+  id: string;
+  kind: LogicRegionKind;
+  label: string;
+  ports: Port[];
+  loc: SourceLoc | null;
+}
+
 export interface Module {
   name: string;
   ports: Port[];
   instances: Instance[];
+  logic_regions: LogicRegion[];
   nets: Net[];
   loc: SourceLoc | null;
 }

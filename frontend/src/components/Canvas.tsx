@@ -23,6 +23,7 @@ import {
 } from "@xyflow/react";
 import { InstanceNode } from "./InstanceNode";
 import { BoundaryPortNode } from "./BoundaryPortNode";
+import { LogicRegionNode } from "./LogicRegionNode";
 import {
   layoutScope,
   type LayoutedNode,
@@ -34,6 +35,7 @@ import type { NetClass } from "@/api/types";
 const nodeTypes = {
   instance: InstanceNode,
   boundary: BoundaryPortNode,
+  "logic-region": LogicRegionNode,
 };
 
 // Visual weighting per net class — clocks and resets fade into the background
@@ -70,9 +72,15 @@ function CanvasInner() {
       setNodes(laidNodes);
       setEdges(laidEdges);
       requestAnimationFrame(() => {
-        fitView({ padding: 0.12, duration: 0 });
+        // Two RAFs + generous maxZoom so small scopes still fill the viewport
+        // rather than being clamped to ReactFlow's default zoom ceiling.
+        const opts = { padding: 0.08, duration: 0, maxZoom: 2.2 };
+        fitView(opts);
         requestAnimationFrame(() => {
-          if (!cancelled) setReady(true);
+          fitView(opts);
+          requestAnimationFrame(() => {
+            if (!cancelled) setReady(true);
+          });
         });
       });
     })();
@@ -88,7 +96,11 @@ function CanvasInner() {
   }, [ready]);
 
   const placeholder = useMemo(() => {
-    if (scope && scope.module.instances.length === 0) {
+    if (
+      scope &&
+      scope.module.instances.length === 0 &&
+      (scope.module.logic_regions?.length ?? 0) === 0
+    ) {
       return (
         <div
           className="absolute inset-0 flex items-center justify-center pointer-events-none"
@@ -96,10 +108,7 @@ function CanvasInner() {
         >
           <div className="text-center">
             <div className="font-mono text-[13px] text-[var(--color-text-muted)]">
-              Leaf module — no child instances at this scope.
-            </div>
-            <div className="font-mono text-[11px] text-[var(--color-text-dim)] mt-1">
-              Inline RTL rendering lands in the next milestone.
+              Leaf module with no child instances or inline RTL at this scope.
             </div>
           </div>
         </div>
@@ -179,6 +188,8 @@ function CanvasInner() {
 
   const edgeCount = edges.length;
   const netCount = scope?.module.nets.length ?? 0;
+  const logicRegionCount = scope?.module.logic_regions?.length ?? 0;
+  const instanceCount = scope?.module.instances.length ?? 0;
 
   return (
     <div
@@ -189,6 +200,8 @@ function CanvasInner() {
       data-layout-ready="0"
       data-net-count={netCount}
       data-edge-count={edgeCount}
+      data-instance-count={instanceCount}
+      data-logic-region-count={logicRegionCount}
     >
       <ReactFlow
         nodes={xyflowNodes}
@@ -206,7 +219,13 @@ function CanvasInner() {
         <MiniMap
           pannable
           zoomable
-          nodeColor={(n) => (n.type === "boundary" ? "#4c5363" : "#3a3f4c")}
+          nodeColor={(n) =>
+            n.type === "boundary"
+              ? "#4c5363"
+              : n.type === "logic-region"
+                ? "#574c6b"
+                : "#3a3f4c"
+          }
           maskColor="rgba(11,13,18,0.8)"
         />
       </ReactFlow>

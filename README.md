@@ -4,16 +4,18 @@ Open-source, vendor-agnostic, web-based viewer for SystemVerilog / Verilog
 designs. Think "Vivado's RTL Analysis schematic, but in a browser, without
 the vendor lock-in."
 
-> Status: **M1 — nets between blocks.** Backend elaborates SV designs via
-> [`slang`](https://github.com/MikePopoloski/slang) / `pyslang`, infers
-> scope-local nets from `portConnections`, and serves a JSON IR with
-> driver/load endpoints. The frontend lays out instance blocks + boundary
-> port chips with ELK, renders orthogonal edges per net class (clock and
-> reset muted, data emphasized), and supports click-to-descend.
+> Status: **M2 — inline RTL on the canvas.** Backend elaborates SV designs
+> via [`slang`](https://github.com/MikePopoloski/slang) / `pyslang`, infers
+> per-scope nets, and now extracts every inline `always_*` / `assign`
+> block as a **LogicRegion** with explicit reads/writes. The frontend
+> renders those regions as first-class nodes alongside instance blocks on
+> a single canvas, so the "mixed RTL" case (modules that are part block,
+> part loose RTL) finally has a coherent picture: every dangling signal
+> at M1 now has both endpoints on the diagram.
 
-| Top scope (`hello_top`) — 32 nets, 21 edges | Descended into `u_proc` — 15 nets, 10 edges |
+| Top scope (`hello_top`) — 4 instances + 11 logic regions, 38 nets, 58 edges | Descended into `u_proc` — 3 instances + 4 logic regions, 19 nets, 30 edges |
 |---|---|
-| ![top scope](docs/screenshots/m1-01-top-scope.png) | ![processor scope](docs/screenshots/m1-02-u_proc.png) |
+| ![top scope](docs/screenshots/m2-01-top-scope.png) | ![processor scope](docs/screenshots/m2-02-u_proc.png) |
 
 ## The 30-second pitch (target UX)
 
@@ -29,22 +31,31 @@ Built to scale to real designs (≥30k LOC reference target), packaged with
 [pixi](https://pixi.sh) so a contributor gets the full toolchain (Python,
 Node, Yosys, Verilator, slang) with one `pixi install`.
 
-## What works today (M0 + M1)
+## What works today (M0 + M1 + M2)
 
 - **Backend**: FastAPI + pyslang. `rtlviewer serve --manifest ... --top ...`
   elaborates a design and exposes `/api/v1/project` and
   `/api/v1/project/scope` (hierarchy tree + per-scope `Module` IR with
-  ports, child instances, and nets).
+  ports, child instances, **logic regions**, and nets).
 - **Net inference (M1)**: each scope's module body is walked, every child
   instance's `portConnections` expression tree is visited, and every
   `NamedValueExpression` is grouped by its backing slang `Symbol` — giving
   per-scope nets with driver / load endpoints (including the parent-module
   boundary). Nets are classified (clock / reset / data) from naming.
+- **LogicRegion extraction (M2)**: every `ProceduralBlockSymbol` (`always_ff`,
+  `always_comb`, …) and `ContinuousAssignSymbol` is lowered into a
+  `LogicRegion` with explicit read / write ports. Each write produces a
+  driver endpoint on the corresponding net; each read produces a load. A
+  purely local signal like `gate_state` (written by an `always_ff`, read
+  by an `always_comb` + two `assign`s) now shows up as a real net with
+  all four endpoints pointing at nodes on the canvas.
 - **Frontend**: Vite + React 18 + TypeScript + Tailwind, `@xyflow/react`
-  canvas laid out with `elkjs` (`layered`, `FIXED_SIDE` ports). The canvas
-  shows three columns — parent inputs on the left, child instances in the
-  middle, parent outputs on the right — with orthogonal-routed edges,
-  per-net-class styling, and arrowheads.
+  canvas laid out with `elkjs` (`layered`, `FIXED_SIDE` ports). Nodes
+  come in three flavors: boundary-port chips (far left / right),
+  instance blocks (solid border), and logic-region blocks (dashed border
+  + kind chip — `always_ff`, `always_comb`, `assign`, …). Edges are
+  orthogonal, styled per net class, and the selected node highlights its
+  incident edges while muting the rest.
 - **Fixture**: `examples/hello_world/` — a 3-level SV design with mixed
   instances + inline RTL, multiple instances of the same module, packages
   and custom types. Elaborates with zero diagnostics under slang and
@@ -52,8 +63,8 @@ Node, Yosys, Verilator, slang) with one `pixi install`.
 - **Visual-dev loop**: `pixi run screenshot` drives headless Chromium via
   Playwright against the running dev server, waits for
   `data-layout-ready="1"`, writes a PNG, and emits a sidecar `.json` with
-  scope, net count, and edge count — the foundation of the agent-driven
-  test loop from design.md §12.
+  scope, instance count, logic-region count, net count, and edge count —
+  the foundation of the agent-driven test loop from design.md §12.
 
 ## Quickstart
 

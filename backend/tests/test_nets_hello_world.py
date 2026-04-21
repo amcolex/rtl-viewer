@@ -46,11 +46,18 @@ def _ep_keys(endpoints: list[NetEndpoint]) -> set[tuple[str, str, str]]:
     """Reduce endpoints to a comparable form.
 
     (holder, port, direction) where holder is either the last segment of the
-    instance id ('u_fifo_a') or '<boundary>'.
+    instance id ('u_fifo_a'), a logic-region id ('logic/assign_0'), or
+    '<boundary>'.
     """
     out: set[tuple[str, str, str]] = set()
     for e in endpoints:
-        holder = "<boundary>" if e.boundary else (e.instance_id or "").split("/")[-1]
+        if e.boundary:
+            holder = "<boundary>"
+        elif e.logic_region_id:
+            # region id is <scope>/logic/<kind>_<n>; keep only the tail.
+            holder = "logic/" + e.logic_region_id.split("/logic/", 1)[-1]
+        else:
+            holder = (e.instance_id or "").split("/")[-1]
         out.add((holder, e.port, e.direction))
     return out
 
@@ -59,8 +66,9 @@ def test_top_scope_has_expected_net_count(ep):
     scope = ep.scope_at(["hello_top"])
     # If this number drifts, it's usually because inference got stricter /
     # looser about what counts as a "local net". Investigate before
-    # updating.
-    assert len(scope.module.nets) == 32
+    # updating. M2 added LogicRegion endpoints, surfacing a handful of
+    # previously-dangling nets (e.g. any_fifo_full, gate_state).
+    assert len(scope.module.nets) == 38
 
 
 def test_clk_is_classified_and_fans_out_to_every_sequential_block(ep):

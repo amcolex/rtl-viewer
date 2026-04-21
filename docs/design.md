@@ -1677,11 +1677,19 @@ Milestones are cut small and end with something a user can *see*.
 >   `portConnections` (visit-based expression walking), boundary port
 >   chips on the canvas, per-net-class edge styling (clock/reset muted,
 >   data emphasized), arrowheads, selection highlighting.
+> - **M2 LogicRegions (mixed-RTL payoff)** — every `always_*` and
+>   continuous `assign` at a scope is lifted to a `LogicRegion` node
+>   with explicit read / write ports. Each write is a driver endpoint on
+>   its net, each read a load — so signals like `gate_state` that live
+>   entirely inside inline RTL finally become visible edges between
+>   dashed-border logic blocks and their instance neighbors. Canvas now
+>   renders three node kinds (boundary port / instance / logic region)
+>   through the same ELK layered + ORTHOGONAL pipeline.
 >
-> **Up next**: LogicRegion extraction (inline `always_*` / `assign` /
-> generate blocks as nodes on the same canvas, bridging nets that
-> currently dangle between a driver and nothing because the other side
-> lives in uninstantiated RTL). That's the core "mixed RTL" payoff.
+> **Up next** (M3): detail-level toggle (`compact` / `detailed` / `gates`)
+> + source preview pane (Monaco, read-only) wired to scope/logic-region
+> clicks. A LogicRegion click jumps to its `loc` in the source; a block
+> click scrolls to the module definition or port declaration.
 
 ### M0 — Bootstrap (1 week)
 - Repo scaffolding, pixi.toml, CI, license, README, design doc linked.

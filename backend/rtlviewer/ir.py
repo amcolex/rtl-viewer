@@ -57,13 +57,18 @@ EndpointRole = Literal["driver", "load", "bidir"]
 
 
 class NetEndpoint(BaseModel):
-    """One "pin" on a net. Either a port on a child instance, or a port on
-    the parent module's boundary (indicated by `boundary=True`).
+    """One "pin" on a net. Either a port on a child instance, a port on the
+    parent module's boundary (`boundary=True`), or a read/write on a
+    logic-region (inline `always_*` / `assign` / generate block).
+
+    Exactly one of `instance_id`, `logic_region_id`, or `boundary=True`
+    is expected to be set per endpoint.
     """
 
-    instance_id: str | None = None  # None when boundary is true
+    instance_id: str | None = None
+    logic_region_id: str | None = None
     boundary: bool = False
-    port: str  # the local port name on the endpoint
+    port: str  # the local port name (or signal name, for logic regions)
     bit_range: tuple[int, int] | None = None
     direction: EndpointRole
 
@@ -84,6 +89,37 @@ class Net(BaseModel):
     endpoints: list[NetEndpoint] = Field(default_factory=list)
 
 
+LogicRegionKind = Literal[
+    "always_ff",
+    "always_comb",
+    "always_latch",
+    "always",
+    "initial",
+    "final",
+    "assign",
+    "generate",
+]
+
+
+class LogicRegion(BaseModel):
+    """A chunk of inline RTL at a given scope — an `always_*` block, a
+    continuous `assign`, a `generate` block, etc.
+
+    Rendered on the canvas as a λ-styled node alongside InstanceNode, with
+    reads on the left (as input ports) and writes on the right (outputs).
+    Every read/write symbol also produces a NetEndpoint on the owning net
+    so the same orthogonal edges that connect instances now stitch
+    instance ports to inline logic, bridging signals that would otherwise
+    dangle (see docs/design.md §4).
+    """
+
+    id: str  # e.g. "hello_top/logic/always_ff_0"
+    kind: LogicRegionKind
+    label: str  # synthesized human label, e.g. "always_ff gate_state_q"
+    ports: list[Port] = Field(default_factory=list)  # direction=input=read, output=write
+    loc: SourceLoc | None = None
+
+
 class Module(BaseModel):
     """A module definition, rendered at a specific elaboration point.
 
@@ -95,6 +131,7 @@ class Module(BaseModel):
     name: str
     ports: list[Port] = Field(default_factory=list)
     instances: list[Instance] = Field(default_factory=list)
+    logic_regions: list[LogicRegion] = Field(default_factory=list)
     nets: list[Net] = Field(default_factory=list)
     loc: SourceLoc | None = None
 

@@ -19,6 +19,7 @@ import ELK, { type ElkNode, type ElkExtendedEdge } from "elkjs/lib/elk.bundled.j
 import type {
   Scope,
   Instance,
+  LogicRegion,
   Port,
   Net,
   NetClass,
@@ -55,6 +56,18 @@ export type LayoutedNode =
       height: number;
       data: {
         instance: Instance;
+        width: number;
+        height: number;
+      };
+    }
+  | {
+      id: string;
+      type: "logic-region";
+      position: { x: number; y: number };
+      width: number;
+      height: number;
+      data: {
+        region: LogicRegion;
         width: number;
         height: number;
       };
@@ -128,6 +141,86 @@ function sizeForInstance(inst: Instance): { width: number; height: number } {
   const desired = Math.max(leftMax + rightMax + COLUMN_GUTTER + SIDE_PADDING, headerMin);
   const width = Math.min(Math.max(desired, MIN_WIDTH), MAX_WIDTH);
   return { width, height };
+}
+
+// ----------------------------------------------------------------------------
+// Logic-region node sizing. Ports are NAME-only (no SV type) so it runs
+// narrower than an instance — easier to pack lots of regions on-screen.
+// Must match <LogicRegionNode>'s HEADER_HEIGHT / PORT_ROW_HEIGHT / PORT_TOP_PAD.
+// ----------------------------------------------------------------------------
+const LR_HEADER_HEIGHT = 44;
+const LR_PORT_ROW_HEIGHT = 22;
+const LR_PORT_PADDING_Y = 12;
+const LR_SIDE_PADDING = 20;
+const LR_COLUMN_GUTTER = 20;
+const LR_MIN_WIDTH = 180;
+const LR_MAX_WIDTH = 360;
+
+function lrPortWidthPx(p: Port): number {
+  // LogicRegionNode shows just the signal name + one-char arrow → tighter.
+  return p.name.length * MONO_CHAR_PX + 16;
+}
+
+function sizeForLogicRegion(r: LogicRegion): { width: number; height: number } {
+  const ins = r.ports.filter((p) => p.direction === "input");
+  const outs = r.ports.filter((p) => p.direction !== "input");
+  const rows = Math.max(ins.length, outs.length, 1);
+  const height = LR_HEADER_HEIGHT + LR_PORT_PADDING_Y * 2 + rows * LR_PORT_ROW_HEIGHT;
+
+  const leftMax = ins.reduce((m, p) => Math.max(m, lrPortWidthPx(p)), 0);
+  const rightMax = outs.reduce((m, p) => Math.max(m, lrPortWidthPx(p)), 0);
+  // Header text: "ALWAYS_FF" chip + 3 writes summary.
+  const headerMin = (r.kind.length + r.label.length + 6) * MONO_CHAR_PX + 40;
+
+  const desired = Math.max(
+    leftMax + rightMax + LR_COLUMN_GUTTER + LR_SIDE_PADDING,
+    headerMin,
+  );
+  const width = Math.min(Math.max(desired, LR_MIN_WIDTH), LR_MAX_WIDTH);
+  return { width, height };
+}
+
+function elkPortsForLogicRegion(r: LogicRegion): NonNullable<ElkNode["ports"]> {
+  const ins: Port[] = [];
+  const outs: Port[] = [];
+  for (const p of r.ports) {
+    if (p.direction === "input") ins.push(p);
+    else outs.push(p);
+  }
+  const ports: NonNullable<ElkNode["ports"]> = [];
+  ins.forEach((p, idx) => {
+    ports.push({
+      id: `${r.id}::${p.name}`,
+      layoutOptions: {
+        "port.side": "WEST",
+        "port.index": String(ins.length - idx),
+      },
+      y:
+        LR_HEADER_HEIGHT +
+        LR_PORT_PADDING_Y +
+        idx * LR_PORT_ROW_HEIGHT +
+        LR_PORT_ROW_HEIGHT / 2,
+      width: 0,
+      height: 0,
+    });
+  });
+  outs.forEach((p, idx) => {
+    ports.push({
+      id: `${r.id}::${p.name}`,
+      layoutOptions: {
+        "port.side": "EAST",
+        "port.index": String(idx),
+      },
+      y:
+        LR_HEADER_HEIGHT +
+        LR_PORT_PADDING_Y +
+        idx * LR_PORT_ROW_HEIGHT +
+        LR_PORT_ROW_HEIGHT / 2,
+      width: 0,
+      height: 0,
+    });
+  });
+  return ports;
 }
 
 // ----------------------------------------------------------------------------
@@ -206,6 +299,16 @@ interface RawEdge {
   width: number | null;
 }
 
+function endpointNodeId(e: Net["endpoints"][number]): string {
+  if (e.boundary) {
+    // drivers on boundary live on the INPUT column; loads on the OUTPUT column.
+    const side = e.direction === "driver" ? "input" : "output";
+    return boundaryNodeId(e.port, side);
+  }
+  if (e.logic_region_id) return e.logic_region_id;
+  return e.instance_id!;
+}
+
 function synthesizeEdges(nets: Net[], topInstanceId: string): RawEdge[] {
   const edges: RawEdge[] = [];
   for (const net of nets) {
@@ -214,14 +317,10 @@ function synthesizeEdges(nets: Net[], topInstanceId: string): RawEdge[] {
       (e) => e.direction === "load" || e.direction === "bidir",
     );
     for (const d of drivers) {
-      const sourceNode = d.boundary
-        ? boundaryNodeId(d.port, "input")
-        : d.instance_id!;
+      const sourceNode = endpointNodeId(d);
       const sourcePort = d.port;
       for (const l of loads) {
-        const targetNode = l.boundary
-          ? boundaryNodeId(l.port, "output")
-          : l.instance_id!;
+        const targetNode = endpointNodeId(l);
         const targetPort = l.port;
         // Guard against self-loops on the same port (shouldn't happen, but
         // drop defensively — bidir ports occasionally report a net where
@@ -254,13 +353,14 @@ function synthesizeEdges(nets: Net[], topInstanceId: string): RawEdge[] {
 export async function layoutScope(scope: Scope): Promise<LayoutedGraph> {
   const mod = scope.module;
   const instances = mod.instances;
+  const logicRegions = mod.logic_regions ?? [];
   const nets = mod.nets;
 
   // Synthesize edges first so we know which boundary ports actually have
   // something to connect to. Boundary ports with zero edges at this scope
-  // are typically driven/consumed by inline RTL that we don't model yet
-  // (M2 LogicRegions will provide those endpoints); showing them now just
-  // adds noise at arbitrary positions.
+  // typically mean the signal is used only by inline RTL we don't render,
+  // or is a genuinely floating signal — either way, no sense pinning a
+  // chip with nowhere to land.
   const rawEdges = synthesizeEdges(nets, instances[0]?.id ?? "__root__");
 
   const boundaryPortsWithEdges = new Set<string>();
@@ -279,7 +379,7 @@ export async function layoutScope(scope: Scope): Promise<LayoutedGraph> {
   const portDirToSide = (d: Direction): "input" | "output" =>
     d === "input" ? "input" : "output";
 
-  // ELK node set: instances + boundary pseudo-nodes.
+  // ELK node set: instances + logic-regions + boundary pseudo-nodes.
   const elkNodes: ElkNode[] = instances.map((inst) => {
     const { width, height } = sizeForInstance(inst);
     return {
@@ -290,6 +390,17 @@ export async function layoutScope(scope: Scope): Promise<LayoutedGraph> {
       ports: elkPortsForInstance(inst),
     };
   });
+
+  for (const r of logicRegions) {
+    const { width, height } = sizeForLogicRegion(r);
+    elkNodes.push({
+      id: r.id,
+      width,
+      height,
+      layoutOptions: { portConstraints: "FIXED_POS" },
+      ports: elkPortsForLogicRegion(r),
+    });
+  }
 
   for (const p of boundaryPorts) {
     const side = portDirToSide(p.direction);
@@ -354,6 +465,21 @@ export async function layoutScope(scope: Scope): Promise<LayoutedGraph> {
       width: w,
       height: h,
       data: { instance: inst, width: w, height: h },
+    });
+  }
+
+  for (const r of logicRegions) {
+    const c = nodeById.get(r.id);
+    if (!c) continue;
+    const w = c.width ?? 200;
+    const h = c.height ?? 100;
+    outNodes.push({
+      id: r.id,
+      type: "logic-region",
+      position: { x: c.x ?? 0, y: c.y ?? 0 },
+      width: w,
+      height: h,
+      data: { region: r, width: w, height: h },
     });
   }
 

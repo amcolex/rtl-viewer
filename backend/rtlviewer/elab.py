@@ -28,6 +28,8 @@ from rtlviewer.ir import (
     EndpointRole,
     HierarchyNode,
     Instance,
+    LogicRegion,
+    LogicRegionKind,
     Module,
     Net,
     NetClass,
@@ -118,6 +120,37 @@ def _classify_net(name: str) -> NetClass:
     ):
         return "reset"
     return "data"
+
+
+_PROC_KIND_MAP: dict[object, LogicRegionKind] = {
+    pyslang.ProceduralBlockKind.AlwaysFF: "always_ff",
+    pyslang.ProceduralBlockKind.AlwaysComb: "always_comb",
+    pyslang.ProceduralBlockKind.AlwaysLatch: "always_latch",
+    pyslang.ProceduralBlockKind.Always: "always",
+    pyslang.ProceduralBlockKind.Initial: "initial",
+    pyslang.ProceduralBlockKind.Final: "final",
+}
+
+
+def _proc_kind(k: object) -> LogicRegionKind:
+    return _PROC_KIND_MAP.get(k, "always")
+
+
+def _lhs_symbol(lhs: object) -> object | None:
+    """Best-effort: walk into an assignment LHS and return the named signal
+    symbol being written. Handles bit/part-selects by descending into .value."""
+    cur = lhs
+    seen = 0
+    while cur is not None and seen < 8:  # defensive recursion bound
+        if isinstance(cur, pyslang.NamedValueExpression):
+            return cur.symbol
+        # lvalue references (e.g. `x[3:0]`) expose `.value` or `.operand`
+        nxt = getattr(cur, "value", None) or getattr(cur, "operand", None)
+        if nxt is cur or nxt is None:
+            break
+        cur = nxt
+        seen += 1
+    return None
 
 
 def _endpoint_role(
@@ -217,8 +250,157 @@ class _Elaborator:
                 out.append(Parameter(name=m.name, value=str(val) if val is not None else "?"))
         return out
 
+    # ---- logic-region extraction --------------------------------------------
+    def _logic_port(self, sym: object, direction: Direction) -> Port:
+        t = getattr(sym, "type", None)
+        return Port(
+            name=getattr(sym, "name", "?"),
+            direction=direction,
+            type=_type_string(t) if t is not None else "logic",
+            width=_type_width(t) if t is not None else None,
+        )
+
+    def _collect_proc_block_refs(
+        self, body: object, local_ids: set[int]
+    ) -> tuple[list[object], list[object]]:
+        """Walk a procedural-block body and return (reads, writes) — lists of
+        pyslang symbols that live at the current scope. Self-reads (i.e.
+        a signal that's both read and written in the same block) are kept
+        as writes only, since we display them as a single output port.
+        """
+        reads: list[object] = []
+        writes: list[object] = []
+
+        def _walk(n: object) -> None:
+            if isinstance(n, pyslang.AssignmentExpression):
+                sym = _lhs_symbol(n.left)
+                if sym is not None and id(sym) in local_ids:
+                    writes.append(sym)
+            elif isinstance(n, pyslang.NamedValueExpression):
+                sym = n.symbol
+                if id(sym) in local_ids:
+                    reads.append(sym)
+
+        body.visit(_walk)
+
+        write_ids = {id(s) for s in writes}
+        seen: set[int] = set()
+        ded_reads: list[object] = []
+        for s in reads:
+            if id(s) in write_ids or id(s) in seen:
+                continue
+            seen.add(id(s))
+            ded_reads.append(s)
+        seen_w: set[int] = set()
+        ded_writes: list[object] = []
+        for s in writes:
+            if id(s) in seen_w:
+                continue
+            seen_w.add(id(s))
+            ded_writes.append(s)
+        return ded_reads, ded_writes
+
+    def _extract_logic_regions(
+        self, members: list, parent_id: str, local_ids: set[int]
+    ) -> tuple[list[LogicRegion], list[tuple[str, list[object], list[object]]]]:
+        """Synthesize one LogicRegion per inline RTL construct at this scope.
+
+        Returns (regions, raw_refs). `raw_refs` is a parallel list of
+        (region_id, read_symbols, write_symbols) that `_extract_nets` uses to
+        tack LogicRegion endpoints onto the same nets it builds from port
+        connections — this is what stitches dangling signals together.
+        """
+        regions: list[LogicRegion] = []
+        raw_refs: list[tuple[str, list[object], list[object]]] = []
+        proc_counts: dict[str, int] = {}
+        assign_idx = 0
+
+        for m in members:
+            if isinstance(m, pyslang.ProceduralBlockSymbol):
+                kind = _proc_kind(m.procedureKind)
+                ded_reads, ded_writes = self._collect_proc_block_refs(m.body, local_ids)
+                if not ded_reads and not ded_writes:
+                    continue  # nothing we can attach to any net — skip
+
+                cnt = proc_counts.get(kind, 0)
+                proc_counts[kind] = cnt + 1
+                region_id = f"{parent_id}/logic/{kind}_{cnt}"
+                primary = ", ".join(getattr(s, "name", "?") for s in ded_writes[:3])
+                if len(ded_writes) > 3:
+                    primary += f", +{len(ded_writes) - 3}"
+                label = f"{kind} {primary}" if primary else kind
+
+                ports: list[Port] = []
+                ports.extend(self._logic_port(s, "input") for s in ded_reads)
+                ports.extend(self._logic_port(s, "output") for s in ded_writes)
+
+                regions.append(
+                    LogicRegion(
+                        id=region_id,
+                        kind=kind,
+                        label=label,
+                        ports=ports,
+                        loc=self._loc(m.location),
+                    )
+                )
+                raw_refs.append((region_id, ded_reads, ded_writes))
+
+            elif isinstance(m, pyslang.ContinuousAssignSymbol):
+                assign = m.assignment
+                if not isinstance(assign, pyslang.AssignmentExpression):
+                    continue
+                write_sym = _lhs_symbol(assign.left)
+                if write_sym is None or id(write_sym) not in local_ids:
+                    continue
+
+                rhs_reads: list[object] = []
+
+                def _walk(n: object, _acc: list = rhs_reads) -> None:
+                    if isinstance(n, pyslang.NamedValueExpression):
+                        sym = n.symbol
+                        if id(sym) in local_ids:
+                            _acc.append(sym)
+
+                assign.right.visit(_walk)
+
+                seen: set[int] = set()
+                ded_reads: list[object] = []
+                for s in rhs_reads:
+                    if id(s) == id(write_sym) or id(s) in seen:
+                        continue
+                    seen.add(id(s))
+                    ded_reads.append(s)
+
+                region_id = f"{parent_id}/logic/assign_{assign_idx}"
+                assign_idx += 1
+                label = f"assign {getattr(write_sym, 'name', '?')}"
+                ports = [self._logic_port(s, "input") for s in ded_reads]
+                ports.append(self._logic_port(write_sym, "output"))
+
+                regions.append(
+                    LogicRegion(
+                        id=region_id,
+                        kind="assign",
+                        label=label,
+                        ports=ports,
+                        loc=self._loc(m.location),
+                    )
+                )
+                raw_refs.append((region_id, ded_reads, [write_sym]))
+
+        paired = sorted(zip(regions, raw_refs, strict=True), key=lambda x: x[0].id)
+        regions = [p[0] for p in paired]
+        raw_refs = [p[1] for p in paired]
+        return regions, raw_refs
+
     # ---- net extraction ------------------------------------------------------
-    def _extract_nets(self, members: list, parent_id: str) -> list[Net]:
+    def _extract_nets(
+        self,
+        members: list,
+        parent_id: str,
+        *,
+        logic_region_refs: list[tuple[str, list[object], list[object]]] | None = None,
+    ) -> list[Net]:
         """Infer the set of nets local to this scope by walking:
 
           * the parent module's own ports (-> boundary endpoints)
@@ -322,6 +504,31 @@ class _Elaborator:
                         )
                     )
 
+        # Logic-region endpoints: each write becomes a driver, each read a
+        # load, on the signal's net. These are what turn dangling signals
+        # into visible edges between inline-RTL nodes and instance blocks.
+        for region_id, reads, writes in logic_region_refs or []:
+            for sym in writes:
+                net = get_net(sym)
+                net.endpoints.append(
+                    NetEndpoint(
+                        logic_region_id=region_id,
+                        boundary=False,
+                        port=getattr(sym, "name", "?"),
+                        direction="driver",
+                    )
+                )
+            for sym in reads:
+                net = get_net(sym)
+                net.endpoints.append(
+                    NetEndpoint(
+                        logic_region_id=region_id,
+                        boundary=False,
+                        port=getattr(sym, "name", "?"),
+                        direction="load",
+                    )
+                )
+
         # Deterministic order: by net id. Drop nets with zero endpoints just
         # to be safe (shouldn't happen, but defensive).
         out = [n for n in nets.values() if n.endpoints]
@@ -331,15 +538,15 @@ class _Elaborator:
             seen: set[tuple] = set()
             uniq: list[NetEndpoint] = []
             for e in n.endpoints:
-                k = (e.instance_id, e.boundary, e.port, e.direction)
+                k = (e.instance_id, e.logic_region_id, e.boundary, e.port, e.direction)
                 if k in seen:
                     continue
                 seen.add(k)
                 uniq.append(e)
             uniq.sort(
                 key=lambda e: (
-                    0 if e.boundary else 1,
-                    e.instance_id or "",
+                    0 if e.boundary else (1 if e.instance_id else 2),
+                    e.instance_id or e.logic_region_id or "",
                     e.port,
                 )
             )
@@ -353,11 +560,29 @@ class _Elaborator:
         # Materialize body ONCE — each Python wrapper yielded by iteration
         # is ephemeral and `id()` stability requires strong refs.
         members = list(inst.body)
+
+        # Compute local_ids once; shared between logic-region and net extraction.
+        local_ids: set[int] = set()
+        for m in members:
+            if isinstance(m, (pyslang.NetSymbol, pyslang.VariableSymbol)):
+                local_ids.add(id(m))
+            elif isinstance(m, pyslang.PortSymbol):
+                inner = getattr(m, "internalSymbol", None)
+                if inner is not None:
+                    local_ids.add(id(inner))
+
+        logic_regions, lr_refs = self._extract_logic_regions(
+            members, parent_id=inst_id, local_ids=local_ids
+        )
+        nets = self._extract_nets(
+            members, parent_id=inst_id, logic_region_refs=lr_refs
+        )
         mod = Module(
             name=inst.definition.name,
             ports=self._module_ports(members),
             instances=self._child_instances(members, parent_id=inst_id, parent_hpath=hpath),
-            nets=self._extract_nets(members, parent_id=inst_id),
+            logic_regions=logic_regions,
+            nets=nets,
             loc=self._loc(inst.definition.location),
         )
         self._module_cache[inst_id] = mod

@@ -36,6 +36,11 @@
   --color-edge-clock:     #535866;
   --color-edge-reset:     #6b4040;
   --color-edge-hot:       #f59e0b;
+
+  /* Logic-region tint: cooler purple so inline RTL blocks read as "inline
+     logic" rather than instantiated modules. */
+  --color-logic-accent:   #a78bfa;
+  --color-logic-border:   #4a3f66;
 }
 
 html,
@@ -116,4 +121,14 @@ html.no-anim *::after {
 }
 .react-flow__edge.rtl-edge-hot .react-flow__edge-path {
   filter: drop-shadow(0 0 2px rgba(245, 158, 11, 0.35));
+}
+
+/* LogicRegion nodes — dashed border + subtle purple tint to tell them apart
+   from solid-bordered InstanceNodes. */
+.rtl-logic-region {
+  background: linear-gradient(
+    180deg,
+    rgba(167, 139, 250, 0.04) 0%,
+    var(--color-surface-raised) 60%
+  );
 }
