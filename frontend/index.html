@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en" data-deterministic="1">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RTL Viewer</title>
+    <script>
+      // Deterministic-rendering kill-switch: any URL that includes
+      // `?noanim=1` (or the cookie `rtlviewer_noanim`) disables every CSS
+      // transition/animation before React mounts. See docs/design.md §12.
+      (function () {
+        try {
+          var q = new URLSearchParams(location.search);
+          var cookie = /(?:^|;\s*)rtlviewer_noanim=1/.test(document.cookie);
+          if (q.get("noanim") === "1" || cookie) {
+            document.documentElement.classList.add("no-anim");
+          }
+        } catch (_e) { /* ignore */ }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

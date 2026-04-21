@@ -1,0 +1,96 @@
+"""Internal Representation (IR) for elaborated RTL designs.
+
+This is the tool-agnostic contract between the elaboration backend (pyslang
+today, potentially others later — Yosys-derived IR for gates view, etc.) and
+the frontend renderer. See docs/design.md §6 for the full schema; this M0/M1
+cut is intentionally narrow: instance-only block view, no nets, no
+logic-regions, no gate-level. Those fields will be added without breaking
+changes (Pydantic v2 default-valued optional fields).
+"""
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+Direction = Literal["input", "output", "inout"]
+
+
+class SourceLoc(BaseModel):
+    """Pointer into a source file. Used for jump-to-source in the viewer."""
+
+    file: str  # path relative to the project root
+    line: int = Field(ge=1)
+    col: int | None = Field(default=None, ge=1)
+
+
+class Port(BaseModel):
+    """A module port. Used both on `Module.ports` (boundary) and `Instance.ports`."""
+
+    name: str
+    direction: Direction
+    type: str  # pretty-printed SV type, e.g. "logic", "logic[15:0]", "hello_pkg::sample_t"
+    width: int | None = None  # total bit-width if resolvable
+    loc: SourceLoc | None = None
+
+
+class Parameter(BaseModel):
+    name: str
+    value: str  # pretty-printed value
+
+
+class Instance(BaseModel):
+    """An instantiation of a module inside a parent scope."""
+
+    id: str  # stable, hierarchy-rooted id, e.g. "hello_top/u_proc/u_mul"
+    name: str  # local name, e.g. "u_mul"
+    module: str  # name of the instantiated definition, e.g. "multiplier"
+    hierarchical_path: str  # dotted, e.g. "hello_top.u_proc.u_mul"
+    is_leaf: bool  # true if the instantiated module has no child instances
+    ports: list[Port] = Field(default_factory=list)
+    parameters: list[Parameter] = Field(default_factory=list)
+    loc: SourceLoc | None = None
+
+
+class Module(BaseModel):
+    """A module definition, rendered at a specific elaboration point.
+
+    Because SV parameters can differ between instantiations of the same
+    module, a `Module` record is always scoped to a particular `Instance` in
+    the hierarchy — not to the definition in isolation.
+    """
+
+    name: str
+    ports: list[Port] = Field(default_factory=list)
+    instances: list[Instance] = Field(default_factory=list)
+    loc: SourceLoc | None = None
+
+
+class Scope(BaseModel):
+    """The viewer's main GET result: the module body at a given scope path."""
+
+    project_id: str
+    scope_path: list[str]  # e.g. ["hello_top"] or ["hello_top", "u_proc"]
+    module: Module
+
+
+class ProjectSummary(BaseModel):
+    id: str
+    name: str
+    top: str
+    source_files: list[str]
+    hierarchy: "HierarchyNode"
+
+
+class HierarchyNode(BaseModel):
+    """Tree view of the elaborated hierarchy — for the sidebar."""
+
+    id: str  # same id scheme as Instance.id
+    name: str  # instance name (or "top" for the root)
+    module: str  # definition name
+    children: list["HierarchyNode"] = Field(default_factory=list)
+
+
+# Resolve forward refs
+ProjectSummary.model_rebuild()
+HierarchyNode.model_rebuild()

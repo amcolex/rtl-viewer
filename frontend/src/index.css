@@ -1,0 +1,91 @@
+@import "tailwindcss";
+@import "@xyflow/react/dist/style.css";
+
+/*
+ * RTL Viewer global styles.
+ *
+ * Deterministic rendering (design.md §12):
+ *   - `.no-anim` class disables all transitions/animations — set on <html>
+ *     when running under Playwright so snapshots are stable.
+ *   - No remote fonts. Typography stack is system sans/mono only (bundled
+ *     Inter arrives in a later milestone; for M0 system fonts suffice).
+ */
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", "Consolas", monospace;
+
+  --color-surface:        #0b0d12;
+  --color-surface-raised: #13161d;
+  --color-surface-sunken: #070809;
+  --color-border:         #242832;
+  --color-border-strong:  #3a3f4c;
+  --color-text:           #d9dde6;
+  --color-text-muted:     #8a93a3;
+  --color-text-dim:       #5b6370;
+  --color-accent:         #8b5cf6;
+  --color-accent-soft:    rgba(139, 92, 246, 0.14);
+  --color-port-in:        #60a5fa;
+  --color-port-out:       #f59e0b;
+  --color-port-inout:     #a78bfa;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+html {
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.45;
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Kill every animation and transition when `no-anim` is on <html>.
+   Playwright adds this via `data-no-anim` flip (see testkit). */
+html.no-anim *,
+html.no-anim *::before,
+html.no-anim *::after {
+  animation-duration: 0ms !important;
+  animation-delay: 0ms !important;
+  transition-duration: 0ms !important;
+  transition-delay: 0ms !important;
+  caret-color: transparent !important;
+}
+
+/* xyflow overrides to fit the dark surface. */
+.react-flow__background {
+  background-color: var(--color-surface) !important;
+}
+.react-flow__controls {
+  background: var(--color-surface-raised) !important;
+  border: 1px solid var(--color-border) !important;
+  box-shadow: none !important;
+}
+.react-flow__controls-button {
+  background: var(--color-surface-raised) !important;
+  border-bottom: 1px solid var(--color-border) !important;
+  color: var(--color-text) !important;
+  fill: currentColor !important;
+}
+.react-flow__controls-button:hover {
+  background: var(--color-surface-sunken) !important;
+}
+.react-flow__minimap {
+  background: var(--color-surface-raised) !important;
+  border: 1px solid var(--color-border) !important;
+}
+.react-flow__handle {
+  border-radius: 2px !important;
+  width: 8px !important;
+  height: 8px !important;
+  border: 1px solid var(--color-surface) !important;
+}

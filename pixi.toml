@@ -76,11 +76,16 @@ install-fe = { cmd = "pnpm install", cwd = "frontend" }
 dev-fe     = { cmd = "pnpm dev",     cwd = "frontend", depends-on = ["install-fe"] }
 build-fe   = { cmd = "pnpm build",   cwd = "frontend", depends-on = ["install-fe"] }
 
-# Backend lifecycle
-dev-be = "uvicorn rtlviewer.server.app:app --reload --port 8765 --log-level info"
+# Backend lifecycle — serve the hello_world fixture by default during dev.
+# Contributors who want a different project can run `rtlviewer serve -f ... --top ...`.
+dev-be = "rtlviewer serve --manifest examples/hello_world/hello_top.f --top hello_top --reload"
 
 # Combined dev server
 dev = { depends-on = ["dev-fe", "dev-be"] }
+
+# Visual-dev loop: take a screenshot of the running viewer. Requires `pixi run dev`
+# to be active in another terminal. See backend/rtlviewer/testkit/screenshot.py.
+screenshot = "python -m rtlviewer.testkit.screenshot"
 
 # Elaborate the hello_world fixture via pyslang (standalone sanity check that
 # does not require the frontend or backend server to be built yet).

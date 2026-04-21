@@ -27,6 +27,7 @@ coverage/
 storybook-static/
 playwright-report/
 test-results/
+tests/visual/_latest.png
 tests/visual/__screenshots__/__diff_output__/
 
 # Editor / OS

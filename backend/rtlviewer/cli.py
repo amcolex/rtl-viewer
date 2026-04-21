@@ -6,10 +6,12 @@ etc.). See docs/design.md §15 for the roadmap.
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
+from pathlib import Path
 
 import typer
 from rich.console import Console
@@ -87,6 +89,42 @@ def doctor() -> None:
     for name in ("pyslang", "fastapi", "uvicorn", "pydantic", "typer", "rich"):
         pypkgs.add_row(name, _pypkg_version(name))
     console.print(pypkgs)
+
+
+@app.command()
+def serve(
+    manifest: Path = typer.Option(..., "--manifest", "-f", exists=True, readable=True,
+                                   help="Verilog filelist (.f) to load"),
+    top: str = typer.Option(..., "--top", help="Name of the top module"),
+    host: str = typer.Option("127.0.0.1", "--host"),
+    port: int = typer.Option(8765, "--port"),
+    project_root: Path | None = typer.Option(
+        None, "--root", help="Project root (defaults to manifest parent's parent)"
+    ),
+    reload: bool = typer.Option(False, "--reload", help="Enable uvicorn auto-reload"),
+) -> None:
+    """Elaborate a design and serve its IR over HTTP."""
+    import uvicorn
+
+    manifest = manifest.resolve()
+    root = (project_root or manifest.parent.parent).resolve()
+
+    # Pass via env so `--reload` (which forks) picks up the same project.
+    os.environ["RTLVIEWER_MANIFEST"] = str(manifest)
+    os.environ["RTLVIEWER_TOP"] = top
+    os.environ["RTLVIEWER_ROOT"] = str(root)
+
+    console.print(f"[bold]rtlviewer[/bold] serving [cyan]{top}[/cyan] from [cyan]{manifest}[/cyan]")
+    console.print(f"  root: {root}")
+    console.print(f"  http://{host}:{port}/api/docs")
+
+    uvicorn.run(
+        "rtlviewer.server.app:app",
+        host=host,
+        port=port,
+        reload=reload,
+        log_level="info",
+    )
 
 
 if __name__ == "__main__":
