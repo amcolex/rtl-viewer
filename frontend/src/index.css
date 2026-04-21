@@ -28,6 +28,14 @@
   --color-port-in:        #60a5fa;
   --color-port-out:       #f59e0b;
   --color-port-inout:     #a78bfa;
+
+  /* Edge palette per net class. Clock / reset are intentionally low contrast
+     so the data flow dominates. */
+  --color-edge-data:      #8b94a3;
+  --color-edge-control:   #b8bdc8;
+  --color-edge-clock:     #535866;
+  --color-edge-reset:     #6b4040;
+  --color-edge-hot:       #f59e0b;
 }
 
 html,
@@ -88,4 +96,24 @@ html.no-anim *::after {
   width: 8px !important;
   height: 8px !important;
   border: 1px solid var(--color-surface) !important;
+}
+
+/* Edge classes. The stroke and width are set inline per-edge via xyflow's
+   `style` prop (see Canvas.tsx); these rules take care of the pieces that
+   can't be set inline: hover affordance, arrow tinting, label chrome. */
+.react-flow__edge.rtl-edge .react-flow__edge-path {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.react-flow__edge.rtl-edge:hover .react-flow__edge-path {
+  stroke: var(--color-edge-hot) !important;
+  stroke-dasharray: none !important;
+  filter: drop-shadow(0 0 2px rgba(245, 158, 11, 0.3));
+}
+.react-flow__edge.rtl-edge-clock .react-flow__edge-path,
+.react-flow__edge.rtl-edge-reset .react-flow__edge-path {
+  /* Already styled inline; this just keeps dasharray visible on hover reset. */
+}
+.react-flow__edge.rtl-edge-hot .react-flow__edge-path {
+  filter: drop-shadow(0 0 2px rgba(245, 158, 11, 0.35));
 }

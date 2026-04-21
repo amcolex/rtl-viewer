@@ -52,6 +52,38 @@ class Instance(BaseModel):
     loc: SourceLoc | None = None
 
 
+NetClass = Literal["clock", "reset", "control", "data"]
+EndpointRole = Literal["driver", "load", "bidir"]
+
+
+class NetEndpoint(BaseModel):
+    """One "pin" on a net. Either a port on a child instance, or a port on
+    the parent module's boundary (indicated by `boundary=True`).
+    """
+
+    instance_id: str | None = None  # None when boundary is true
+    boundary: bool = False
+    port: str  # the local port name on the endpoint
+    bit_range: tuple[int, int] | None = None
+    direction: EndpointRole
+
+
+class Net(BaseModel):
+    """A named connection within a single scope's module body.
+
+    Nets are scope-local: only endpoints that live at *this* scope are
+    included. Signals used by inline RTL inside a child instance are not
+    visible from here.
+    """
+
+    id: str
+    name: str
+    width: int | None = None
+    type: str | None = None  # pretty-printed type of the backing symbol
+    classification: NetClass = "data"
+    endpoints: list[NetEndpoint] = Field(default_factory=list)
+
+
 class Module(BaseModel):
     """A module definition, rendered at a specific elaboration point.
 
@@ -63,6 +95,7 @@ class Module(BaseModel):
     name: str
     ports: list[Port] = Field(default_factory=list)
     instances: list[Instance] = Field(default_factory=list)
+    nets: list[Net] = Field(default_factory=list)
     loc: SourceLoc | None = None
 
 

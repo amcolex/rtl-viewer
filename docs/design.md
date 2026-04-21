@@ -1666,6 +1666,23 @@ only care about UI skip the Python tooling (and vice versa).
 
 Milestones are cut small and end with something a user can *see*.
 
+> **Shipped so far** (2026-04):
+> - **M0 Bootstrap** — repo, pixi, FastAPI + Vite scaffolds, `rtlviewer
+>   doctor`, hello_world fixture (3-level mixed-RTL design).
+> - **M0+ Block view + hierarchy** — pyslang elaborator, `Module` IR with
+>   ports + instances, React Flow canvas, ELK layered layout, hierarchy
+>   sidebar, scope breadcrumb, double-click-to-descend, Playwright
+>   screenshot loop.
+> - **M1a Nets between blocks** — `Net` + `NetEndpoint` IR inferred from
+>   `portConnections` (visit-based expression walking), boundary port
+>   chips on the canvas, per-net-class edge styling (clock/reset muted,
+>   data emphasized), arrowheads, selection highlighting.
+>
+> **Up next**: LogicRegion extraction (inline `always_*` / `assign` /
+> generate blocks as nodes on the same canvas, bridging nets that
+> currently dangle between a driver and nothing because the other side
+> lives in uninstantiated RTL). That's the core "mixed RTL" payoff.
+
 ### M0 — Bootstrap (1 week)
 - Repo scaffolding, pixi.toml, CI, license, README, design doc linked.
 - FastAPI hello-world, Vite React hello-world, `pixi run dev` works.

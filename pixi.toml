@@ -80,8 +80,10 @@ build-fe   = { cmd = "pnpm build",   cwd = "frontend", depends-on = ["install-fe
 # Contributors who want a different project can run `rtlviewer serve -f ... --top ...`.
 dev-be = "rtlviewer serve --manifest examples/hello_world/hello_top.f --top hello_top --reload"
 
-# Combined dev server
-dev = { depends-on = ["dev-fe", "dev-be"] }
+# Combined dev server.
+# pixi's `depends-on` runs sequentially, so we use a shell wrapper to run
+# backend + frontend in parallel with a shared lifecycle and prefixed logs.
+dev = "bash scripts/dev.sh"
 
 # Visual-dev loop: take a screenshot of the running viewer. Requires `pixi run dev`
 # to be active in another terminal. See backend/rtlviewer/testkit/screenshot.py.

@@ -4,7 +4,7 @@
  * Responsibilities:
  *   1. Watch the current Scope in the store
  *   2. Run ELK layout whenever the Scope changes
- *   3. Feed the laid-out nodes into @xyflow/react
+ *   3. Feed the laid-out nodes + edges into @xyflow/react
  *   4. Signal "layout is ready and settled" via `data-layout-ready="1"` on
  *      the canvas root, which the Playwright testkit waits on before
  *      screenshotting (design.md §12).
@@ -15,42 +15,62 @@ import {
   Background,
   Controls,
   MiniMap,
+  MarkerType,
   type Node,
+  type Edge,
   useReactFlow,
   ReactFlowProvider,
 } from "@xyflow/react";
 import { InstanceNode } from "./InstanceNode";
-import { layoutScope, type LayoutedNode } from "@/layout/elk";
+import { BoundaryPortNode } from "./BoundaryPortNode";
+import {
+  layoutScope,
+  type LayoutedNode,
+  type LayoutedEdge,
+} from "@/layout/elk";
 import { useViewer } from "@/state/store";
+import type { NetClass } from "@/api/types";
 
 const nodeTypes = {
   instance: InstanceNode,
+  boundary: BoundaryPortNode,
+};
+
+// Visual weighting per net class — clocks and resets fade into the background
+// so the data flow pops.
+const EDGE_STYLE_BY_CLASS: Record<NetClass, { stroke: string; strokeWidth: number; strokeDasharray?: string }> = {
+  clock: { stroke: "var(--color-edge-clock)", strokeWidth: 1, strokeDasharray: "4 3" },
+  reset: { stroke: "var(--color-edge-reset)", strokeWidth: 1, strokeDasharray: "2 3" },
+  control: { stroke: "var(--color-edge-control)", strokeWidth: 1.2 },
+  data: { stroke: "var(--color-edge-data)", strokeWidth: 1.4 },
 };
 
 function CanvasInner() {
   const scope = useViewer((s) => s.scope);
   const scopePath = useViewer((s) => s.scopePath);
+  const selected = useViewer((s) => s.selected);
+  const selectFn = useViewer((s) => s.select);
   const [nodes, setNodes] = useState<LayoutedNode[]>([]);
+  const [edges, setEdges] = useState<LayoutedEdge[]>([]);
   const [ready, setReady] = useState(false);
   const { fitView } = useReactFlow();
   const rootRef = useRef<HTMLDivElement | null>(null);
 
-  // Re-layout whenever the scope changes.
   useEffect(() => {
     let cancelled = false;
     setReady(false);
     if (!scope) {
       setNodes([]);
+      setEdges([]);
       return;
     }
     (async () => {
-      const { nodes: laid } = await layoutScope(scope);
+      const { nodes: laidNodes, edges: laidEdges } = await layoutScope(scope);
       if (cancelled) return;
-      setNodes(laid);
-      // Wait a tick so React paints the new nodes, then fit.
+      setNodes(laidNodes);
+      setEdges(laidEdges);
       requestAnimationFrame(() => {
-        fitView({ padding: 0.15, duration: 0 });
-        // One more RAF to make sure the DOM is settled.
+        fitView({ padding: 0.12, duration: 0 });
         requestAnimationFrame(() => {
           if (!cancelled) setReady(true);
         });
@@ -61,7 +81,6 @@ function CanvasInner() {
     };
   }, [scope, fitView]);
 
-  // Reflect layout-ready on the DOM so Playwright can block on it.
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -104,9 +123,62 @@ function CanvasInner() {
     [nodes],
   );
 
+  // Compute the set of edges currently incident to the selected node so we can
+  // highlight them. Selection drives not just the edge stroke but also its
+  // z-order (highlighted on top) via SVG DOM ordering.
+  const selectedEdgeIds = useMemo(() => {
+    if (!selected) return new Set<string>();
+    const s = new Set<string>();
+    for (const e of edges) {
+      if (e.source === selected || e.target === selected) s.add(e.id);
+    }
+    return s;
+  }, [edges, selected]);
+
+  const xyflowEdges: Edge[] = useMemo(
+    () =>
+      edges.map((e) => {
+        const base = EDGE_STYLE_BY_CLASS[e.data.classification];
+        const isHot = selectedEdgeIds.has(e.id);
+        const strokeColor = isHot ? "var(--color-edge-hot)" : base.stroke;
+        const strokeWidth = isHot ? base.strokeWidth + 0.8 : base.strokeWidth;
+        return {
+          id: e.id,
+          source: e.source,
+          target: e.target,
+          sourceHandle: e.sourceHandle,
+          targetHandle: e.targetHandle,
+          type: "smoothstep",
+          data: e.data,
+          className: `rtl-edge rtl-edge-${e.data.classification}${isHot ? " rtl-edge-hot" : ""}`,
+          style: {
+            stroke: strokeColor,
+            strokeWidth,
+            strokeDasharray: isHot ? undefined : base.strokeDasharray,
+            opacity: selected && !isHot ? 0.3 : 1,
+          },
+          // Small arrowhead so direction is unambiguous. Tint matches edge
+          // class so clock/reset arrows don't scream against the muted line.
+          markerEnd: {
+            type: MarkerType.ArrowClosed,
+            width: 12,
+            height: 12,
+            color: strokeColor,
+          },
+          pathOptions: { borderRadius: 6, offset: 12 },
+          interactionWidth: 14,
+          focusable: false,
+        };
+      }),
+    [edges, selected, selectedEdgeIds],
+  );
+
   const onPaneClick = useCallback(() => {
-    useViewer.getState().select(null);
-  }, []);
+    selectFn(null);
+  }, [selectFn]);
+
+  const edgeCount = edges.length;
+  const netCount = scope?.module.nets.length ?? 0;
 
   return (
     <div
@@ -115,10 +187,12 @@ function CanvasInner() {
       data-testid="canvas-root"
       data-scope-path={scopePath.join(".")}
       data-layout-ready="0"
+      data-net-count={netCount}
+      data-edge-count={edgeCount}
     >
       <ReactFlow
         nodes={xyflowNodes}
-        edges={[]}
+        edges={xyflowEdges}
         nodeTypes={nodeTypes}
         onPaneClick={onPaneClick}
         minZoom={0.15}
@@ -132,7 +206,7 @@ function CanvasInner() {
         <MiniMap
           pannable
           zoomable
-          nodeColor={() => "#3a3f4c"}
+          nodeColor={(n) => (n.type === "boundary" ? "#4c5363" : "#3a3f4c")}
           maskColor="rgba(11,13,18,0.8)"
         />
       </ReactFlow>

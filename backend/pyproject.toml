@@ -33,7 +33,13 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM"]
-ignore = ["E501"]  # long lines occasionally unavoidable in SV snippets
+# B008: typer/fastapi idiomatically use `typer.Option(...)` /
+# `Query(...)` as argument defaults — the rule doesn't know about this
+# pattern, and refactoring every CLI/endpoint function would add
+# significant noise.
+# UP037: the `"HierarchyNode"` forward-ref quotes are load-bearing for
+# Pydantic v2's `model_rebuild()` path.
+ignore = ["E501", "B008", "UP037"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

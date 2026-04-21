@@ -37,10 +37,31 @@ export interface Instance {
   loc: SourceLoc | null;
 }
 
+export type NetClass = "clock" | "reset" | "control" | "data";
+export type EndpointRole = "driver" | "load" | "bidir";
+
+export interface NetEndpoint {
+  instance_id: string | null;
+  boundary: boolean;
+  port: string;
+  bit_range: [number, number] | null;
+  direction: EndpointRole;
+}
+
+export interface Net {
+  id: string;
+  name: string;
+  width: number | null;
+  type: string | null;
+  classification: NetClass;
+  endpoints: NetEndpoint[];
+}
+
 export interface Module {
   name: string;
   ports: Port[];
   instances: Instance[];
+  nets: Net[];
   loc: SourceLoc | null;
 }
 

@@ -28,7 +28,7 @@ console = Console()
 
 DEFAULT_URL = "http://127.0.0.1:5173/?noanim=1"
 DEFAULT_OUT = Path("tests/visual/_latest.png")
-VIEWPORT = {"width": 1400, "height": 900}
+VIEWPORT = {"width": 1600, "height": 1000}
 
 
 def main(
@@ -38,6 +38,12 @@ def main(
         None, "--scope",
         help='Descend to a dotted scope path before shooting, e.g. "hello_top.u_proc".',
     ),
+    canvas_only: bool = typer.Option(
+        False, "--canvas-only",
+        help="Crop to just the canvas element (omits sidebar + header).",
+    ),
+    viewport_width: int = typer.Option(VIEWPORT["width"], "--width"),
+    viewport_height: int = typer.Option(VIEWPORT["height"], "--height"),
     timeout_ms: int = typer.Option(15000, "--timeout-ms"),
 ) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -47,7 +53,7 @@ def main(
     with sync_playwright() as p:
         browser = p.chromium.launch()
         ctx = browser.new_context(
-            viewport=VIEWPORT,
+            viewport={"width": viewport_width, "height": viewport_height},
             device_scale_factor=2,  # retina-ish for crisp screenshots
             # Force the no-anim cookie as a belt-and-suspenders for noanim=1.
         )
@@ -87,8 +93,33 @@ def main(
                         timeout=timeout_ms,
                     )
 
-        page.screenshot(path=str(out), full_page=False)
+        if canvas_only:
+            el = page.query_selector('[data-testid=canvas-root]')
+            if el is None:
+                raise RuntimeError("canvas-root not found")
+            el.screenshot(path=str(out))
+        else:
+            page.screenshot(path=str(out), full_page=False)
         console.print(f"[green]wrote[/green] {out}")
+
+        # Emit a tiny JSON side-file with canvas-level metrics so the agent
+        # can assert on them without re-reading the DOM. Makes automated
+        # "did this layout regress?" checks cheap.
+        meta_path = out.with_suffix(".json")
+        meta = page.evaluate(
+            "() => { const el = document.querySelector('[data-testid=canvas-root]'); "
+            "return el ? {"
+            "scope: el.dataset.scopePath, "
+            "netCount: Number(el.dataset.netCount||0), "
+            "edgeCount: Number(el.dataset.edgeCount||0), "
+            "layoutReady: el.dataset.layoutReady === '1'"
+            "} : null; }"
+        )
+        if meta is not None:
+            import json
+            meta_path.write_text(json.dumps(meta, indent=2) + "\n")
+            console.print(f"[dim]  + {meta_path} (scope={meta['scope']} nets={meta['netCount']} edges={meta['edgeCount']})[/dim]")
+
         browser.close()
 
 
