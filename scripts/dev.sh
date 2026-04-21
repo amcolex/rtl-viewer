@@ -9,6 +9,15 @@
 #   scripts/dev.sh                   # both backend + frontend
 #   scripts/dev.sh --backend-only    # backend only (debug)
 #   scripts/dev.sh --frontend-only   # frontend only (debug)
+#
+# Backend selection:
+#   - Default demo:
+#       pixi run dev
+#   - Autodiscovered top-file project:
+#       RTLVIEWER_TOP_FILE=/path/to/top.sv RTLVIEWER_ROOT=/path/to/repo pixi run dev
+#     Optional:
+#       RTLVIEWER_TOP=<module_name>
+#       RTLVIEWER_SCAN_ROOT=/path/to/rtl-subtree
 set -euo pipefail
 
 MODE="${1:-both}"
@@ -30,11 +39,31 @@ prefix() {
 
 start_backend() {
   (
-    exec rtlviewer serve \
-      --manifest examples/hello_world/hello_top.f \
-      --top hello_top \
-      --reload \
-      2>&1 | prefix "$BE_COLOR" "be"
+    if [[ -n "${RTLVIEWER_TOP_FILE:-}" ]]; then
+      args=(
+        rtlviewer serve
+        --top-file "$RTLVIEWER_TOP_FILE"
+        --reload
+      )
+      if [[ -n "${RTLVIEWER_TOP:-}" ]]; then
+        args+=(--top "$RTLVIEWER_TOP")
+      fi
+      if [[ -n "${RTLVIEWER_ROOT:-}" ]]; then
+        args+=(--root "$RTLVIEWER_ROOT")
+      fi
+      if [[ -n "${RTLVIEWER_SCAN_ROOT:-}" ]]; then
+        args+=(--scan-root "$RTLVIEWER_SCAN_ROOT")
+      fi
+    else
+      args=(
+        rtlviewer serve
+        --manifest examples/hello_world/hello_top.f
+        --top hello_top
+        --reload
+      )
+    fi
+
+    exec "${args[@]}" 2>&1 | prefix "$BE_COLOR" "be"
   ) &
   pids+=($!)
 }

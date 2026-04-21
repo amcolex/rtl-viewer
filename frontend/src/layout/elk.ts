@@ -15,7 +15,7 @@
  * picks the column structure and cross-minimization for us; xyflow then
  * reuses the per-edge geometry we pass through unchanged for node positions.
  */
-import ELK, { type ElkNode, type ElkExtendedEdge } from "elkjs/lib/elk.bundled.js";
+import ELK, { type ElkNode, type ElkExtendedEdge, type ElkPoint } from "elkjs/lib/elk.bundled.js";
 import type {
   Scope,
   Instance,
@@ -101,6 +101,7 @@ export interface LayoutedEdge {
     netName: string;
     classification: NetClass;
     width: number | null;
+    routePoints: Array<{ x: number; y: number }>;
   };
 }
 
@@ -299,6 +300,51 @@ interface RawEdge {
   width: number | null;
 }
 
+function samePoint(a: { x: number; y: number }, b: { x: number; y: number }): boolean {
+  return Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01;
+}
+
+function pushUniquePoint(
+  out: Array<{ x: number; y: number }>,
+  point: Pick<ElkPoint, "x" | "y">,
+): void {
+  const next = { x: point.x, y: point.y };
+  const last = out.at(-1);
+  if (!last || !samePoint(last, next)) out.push(next);
+}
+
+function routePointsForEdge(edge: ElkExtendedEdge | undefined): Array<{ x: number; y: number }> {
+  if (!edge?.sections?.length) return [];
+
+  const sectionById = new Map(edge.sections.map((section) => [section.id, section]));
+  const ordered: NonNullable<ElkExtendedEdge["sections"]> = [];
+  let current: NonNullable<ElkExtendedEdge["sections"]>[number] | undefined =
+    edge.sections.find((section) => (section.incomingSections?.length ?? 0) === 0) ??
+    edge.sections[0];
+  const seen = new Set<string>();
+
+  while (current && !seen.has(current.id)) {
+    ordered.push(current);
+    seen.add(current.id);
+    const nextId: string | undefined = (current.outgoingSections ?? []).find(
+      (id) => !seen.has(id),
+    );
+    current = nextId ? sectionById.get(nextId) : undefined;
+  }
+
+  if (ordered.length === 0) ordered.push(edge.sections[0]);
+
+  const points: Array<{ x: number; y: number }> = [];
+  for (const section of ordered) {
+    pushUniquePoint(points, section.startPoint);
+    for (const bendPoint of section.bendPoints ?? []) {
+      pushUniquePoint(points, bendPoint);
+    }
+    pushUniquePoint(points, section.endPoint);
+  }
+  return points;
+}
+
 function endpointNodeId(e: Net["endpoints"][number]): string {
   if (e.boundary) {
     // drivers on boundary live on the INPUT column; loads on the OUTPUT column.
@@ -450,6 +496,10 @@ export async function layoutScope(scope: Scope): Promise<LayoutedGraph> {
 
   const nodeById = new Map<string, ElkNode>();
   for (const c of laid.children ?? []) nodeById.set(c.id!, c);
+  const laidEdgeById = new Map<string, ElkExtendedEdge>();
+  for (const edge of laid.edges ?? []) {
+    laidEdgeById.set(edge.id!, edge as ElkExtendedEdge);
+  }
 
   const outNodes: LayoutedNode[] = [];
 
@@ -518,6 +568,7 @@ export async function layoutScope(scope: Scope): Promise<LayoutedGraph> {
       netName: e.netName,
       classification: e.classification,
       width: e.width,
+      routePoints: routePointsForEdge(laidEdgeById.get(e.id)),
     },
   }));
 

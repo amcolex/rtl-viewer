@@ -2,13 +2,13 @@
  * Boundary port node — renders one of the parent module's ports as a compact
  * chip on the far left (inputs) or far right (outputs) of the canvas.
  *
- * These aren't "real" blocks; they're anchors so edges crossing the scope
- * boundary have somewhere to terminate. The visual language intentionally
- * differs from <InstanceNode> so the two are easy to tell apart at a glance.
+ * Deliberately minimal chrome: no arrow glyphs, no descend affordance. The
+ * point is to anchor edges that cross the scope boundary; the port dot +
+ * side placement (left = input coming INTO this scope, right = output
+ * leaving it) already convey direction unambiguously.
  */
 import { memo } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import { ArrowRight, ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 export interface BoundaryPortNodeData extends Record<string, unknown> {
@@ -20,18 +20,20 @@ export interface BoundaryPortNodeData extends Record<string, unknown> {
   side: "input" | "output";
 }
 
-const BoundaryPortNodeInner = ({ data }: NodeProps) => {
+const BoundaryPortNodeInner = ({ data, selected }: NodeProps) => {
   const { portName, portType, width, height, bitWidth, side } =
     data as BoundaryPortNodeData;
   const isInput = side === "input";
+  const handleColor = isInput ? "var(--color-port-in)" : "var(--color-port-out)";
 
   return (
     <div
       className={cn(
         "relative flex items-center gap-1.5 rounded-md border font-mono text-[11px]",
-        "border-[var(--color-border)] bg-[var(--color-surface-sunken)] text-[var(--color-text)]",
-        "shadow-[0_2px_8px_rgba(0,0,0,0.25)]",
-        isInput ? "pl-2 pr-3 justify-start" : "pl-3 pr-2 justify-end",
+        "rtl-kind-boundary bg-[var(--rtl-kind-bg)] text-[var(--color-text)]",
+        "border-[var(--color-border)] shadow-[0_1px_2px_rgba(15,23,42,0.06)]",
+        isInput ? "pl-2.5 pr-3 justify-start" : "pl-3 pr-2.5 justify-end",
+        selected && "rtl-node-selected",
       )}
       style={{ width, height }}
       title={`${portName} : ${portType}${bitWidth ? ` [${bitWidth}b]` : ""}`}
@@ -40,11 +42,9 @@ const BoundaryPortNodeInner = ({ data }: NodeProps) => {
     >
       {isInput ? (
         <>
-          <ArrowRight
-            size={11}
-            className="text-[var(--color-port-in)] shrink-0"
-          />
-          <span className="text-[var(--color-text)] shrink-0">{portName}</span>
+          <span className="text-[var(--color-text)] shrink-0 font-semibold">
+            {portName}
+          </span>
           <span className="text-[var(--color-text-dim)] italic truncate">
             {portType}
           </span>
@@ -52,7 +52,8 @@ const BoundaryPortNodeInner = ({ data }: NodeProps) => {
             id={portName}
             type="source"
             position={Position.Right}
-            className={cn("!rounded-sm !w-2 !h-2 bg-[var(--color-port-in)]")}
+            style={{ top: "50%", backgroundColor: handleColor, opacity: 0.95 }}
+            className={cn("rtl-port-handle !rounded-sm !w-2 !h-2")}
           />
         </>
       ) : (
@@ -60,16 +61,15 @@ const BoundaryPortNodeInner = ({ data }: NodeProps) => {
           <span className="text-[var(--color-text-dim)] italic truncate text-right">
             {portType}
           </span>
-          <span className="text-[var(--color-text)] shrink-0">{portName}</span>
-          <ArrowLeft
-            size={11}
-            className="text-[var(--color-port-out)] shrink-0"
-          />
+          <span className="text-[var(--color-text)] shrink-0 font-semibold">
+            {portName}
+          </span>
           <Handle
             id={portName}
             type="target"
             position={Position.Left}
-            className={cn("!rounded-sm !w-2 !h-2 bg-[var(--color-port-out)]")}
+            style={{ top: "50%", backgroundColor: handleColor, opacity: 0.95 }}
+            className={cn("rtl-port-handle !rounded-sm !w-2 !h-2")}
           />
         </>
       )}

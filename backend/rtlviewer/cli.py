@@ -18,6 +18,7 @@ from rich.console import Console
 from rich.table import Table
 
 from rtlviewer import __version__
+from rtlviewer.elab import discover_sources
 
 app = typer.Typer(
     name="rtlviewer",
@@ -93,28 +94,70 @@ def doctor() -> None:
 
 @app.command()
 def serve(
-    manifest: Path = typer.Option(..., "--manifest", "-f", exists=True, readable=True,
-                                   help="Verilog filelist (.f) to load"),
-    top: str = typer.Option(..., "--top", help="Name of the top module"),
+    manifest: Path | None = typer.Option(
+        None,
+        "--manifest",
+        "-f",
+        exists=True,
+        readable=True,
+        help="Verilog filelist (.f) to load",
+    ),
+    top_file: Path | None = typer.Option(
+        None,
+        "--top-file",
+        exists=True,
+        readable=True,
+        help="Top SV file; recursively auto-discovers sources under its directory tree",
+    ),
+    top: str | None = typer.Option(None, "--top", help="Name of the top module"),
+    scan_root: Path | None = typer.Option(
+        None,
+        "--scan-root",
+        help="Directory to recursively search when using --top-file (defaults to top-file parent)",
+    ),
     host: str = typer.Option("127.0.0.1", "--host"),
     port: int = typer.Option(8765, "--port"),
     project_root: Path | None = typer.Option(
-        None, "--root", help="Project root (defaults to manifest parent's parent)"
+        None, "--root", help="Project root (defaults to scan-root parent or manifest parent's parent)"
     ),
     reload: bool = typer.Option(False, "--reload", help="Enable uvicorn auto-reload"),
 ) -> None:
     """Elaborate a design and serve its IR over HTTP."""
     import uvicorn
 
-    manifest = manifest.resolve()
-    root = (project_root or manifest.parent.parent).resolve()
+    if (manifest is None) == (top_file is None):
+        raise typer.BadParameter("provide exactly one of --manifest or --top-file")
+
+    for key in ("RTLVIEWER_MANIFEST", "RTLVIEWER_TOP_FILE", "RTLVIEWER_SCAN_ROOT"):
+        os.environ.pop(key, None)
+
+    if manifest is not None:
+        manifest = manifest.resolve()
+        if top is None:
+            raise typer.BadParameter("--top is required with --manifest")
+        root = (project_root or manifest.parent.parent).resolve()
+        os.environ["RTLVIEWER_MANIFEST"] = str(manifest)
+        os.environ["RTLVIEWER_TOP"] = top
+        console.print(
+            f"[bold]rtlviewer[/bold] serving [cyan]{top}[/cyan] from [cyan]{manifest}[/cyan]"
+        )
+    else:
+        assert top_file is not None
+        top_file = top_file.resolve()
+        discovered = discover_sources(top_file, top_name=top, scan_root=scan_root)
+        top = discovered.top_name
+        root = (project_root or discovered.scan_root.parent).resolve()
+        os.environ["RTLVIEWER_TOP_FILE"] = str(top_file)
+        os.environ["RTLVIEWER_SCAN_ROOT"] = str(discovered.scan_root)
+        os.environ["RTLVIEWER_TOP"] = top
+        console.print(
+            f"[bold]rtlviewer[/bold] serving [cyan]{top}[/cyan] from top file [cyan]{top_file}[/cyan]"
+        )
+        console.print(f"  discovered sources: {len(discovered.source_files)}")
 
     # Pass via env so `--reload` (which forks) picks up the same project.
-    os.environ["RTLVIEWER_MANIFEST"] = str(manifest)
-    os.environ["RTLVIEWER_TOP"] = top
     os.environ["RTLVIEWER_ROOT"] = str(root)
 
-    console.print(f"[bold]rtlviewer[/bold] serving [cyan]{top}[/cyan] from [cyan]{manifest}[/cyan]")
     console.print(f"  root: {root}")
     console.print(f"  http://{host}:{port}/api/docs")
 

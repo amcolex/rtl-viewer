@@ -2,6 +2,7 @@
 
 Public entrypoints:
     load_manifest(path)        -> list[Path]
+    discover_sources(path)     -> DiscoveredSources
     elaborate(sources, top)    -> ElaboratedProject
 
 An ElaboratedProject holds the compiled pyslang Compilation (for later lazy
@@ -61,6 +62,198 @@ def load_manifest(manifest: Path) -> list[Path]:
             raise FileNotFoundError(f"{manifest}: source not found: {p}")
         sources.append(p)
     return sources
+
+
+# ----------------------------------------------------------------------------
+# Automatic source discovery
+# ----------------------------------------------------------------------------
+COMPILE_EXTENSIONS = {".sv", ".v"}
+HEADER_EXTENSIONS = {".svh", ".vh"}
+_INSTANTIABLE_KINDS = {
+    pyslang.SyntaxKind.ModuleDeclaration,
+    pyslang.SyntaxKind.InterfaceDeclaration,
+    pyslang.SyntaxKind.ProgramDeclaration,
+}
+
+
+@dataclass(frozen=True)
+class DiscoveredSources:
+    """Autodiscovered compile set rooted at a top file."""
+
+    top_file: Path
+    top_name: str
+    scan_root: Path
+    source_files: list[Path]
+    include_dirs: list[Path]
+
+
+@dataclass
+class _SourceUnitInfo:
+    path: Path
+    instantiable_units: list[str]
+    packages: list[str]
+    package_refs: list[str]
+    instantiations: list[str]
+
+
+def _text(node: object | None) -> str:
+    if node is None:
+        return ""
+    value_text = getattr(node, "valueText", None)
+    if isinstance(value_text, str) and value_text:
+        return value_text
+    return str(node).strip()
+
+
+def _append_unique(out: list[str], value: str) -> None:
+    if value and value not in out:
+        out.append(value)
+
+
+def _scan_source_unit(path: Path, sm: pyslang.SourceManager) -> _SourceUnitInfo:
+    """Collect file-local definitions and dependency references via syntax-only parse."""
+    tree = pyslang.SyntaxTree.fromFile(str(path), sm)
+    instantiable_units: list[str] = []
+    packages: list[str] = []
+
+    for member in tree.root.members:
+        if not isinstance(member, pyslang.ModuleDeclarationSyntax):
+            continue
+        name = _text(member.header.name)
+        if not name:
+            continue
+        if member.kind == pyslang.SyntaxKind.PackageDeclaration:
+            _append_unique(packages, name)
+        elif member.kind in _INSTANTIABLE_KINDS:
+            _append_unique(instantiable_units, name)
+
+    package_refs: list[str] = []
+    instantiations: list[str] = []
+
+    def _walk(node: object) -> None:
+        if isinstance(node, pyslang.PackageImportItemSyntax):
+            _append_unique(package_refs, _text(node.package))
+        elif isinstance(node, pyslang.ScopedNameSyntax):
+            _append_unique(package_refs, _text(node.left))
+        elif isinstance(node, pyslang.HierarchyInstantiationSyntax):
+            _append_unique(instantiations, _text(node.type))
+
+    tree.root.visit(_walk)
+    return _SourceUnitInfo(
+        path=path,
+        instantiable_units=instantiable_units,
+        packages=packages,
+        package_refs=package_refs,
+        instantiations=instantiations,
+    )
+
+
+def discover_sources(
+    top_file: Path,
+    *,
+    top_name: str | None = None,
+    scan_root: Path | None = None,
+) -> DiscoveredSources:
+    """Discover a compile set by recursively walking package and instantiation
+    dependencies starting from `top_file`.
+
+    The search space is intentionally bounded to `scan_root` (default:
+    `top_file.parent`) and its subdirectories, which matches the common
+    "project keeps all RTL under one subtree" layout.
+    """
+    top_file = Path(top_file).resolve()
+    if not top_file.exists():
+        raise FileNotFoundError(top_file)
+
+    scan_root = (top_file.parent if scan_root is None else Path(scan_root)).resolve()
+    if not top_file.is_relative_to(scan_root):
+        raise ValueError(f"top file {top_file} is not under scan root {scan_root}")
+
+    compile_candidates = sorted(
+        p.resolve()
+        for p in scan_root.rglob("*")
+        if p.is_file() and p.suffix.lower() in COMPILE_EXTENSIONS
+    )
+    if top_file not in compile_candidates:
+        raise FileNotFoundError(f"top file {top_file} not found in compile candidate set")
+
+    include_dirs = sorted(
+        {
+            p.parent.resolve()
+            for p in scan_root.rglob("*")
+            if p.is_file() and p.suffix.lower() in (COMPILE_EXTENSIONS | HEADER_EXTENSIONS)
+        }
+    )
+
+    sm = pyslang.SourceManager()
+    for inc in include_dirs:
+        sm.addUserDirectories(str(inc))
+
+    infos = {src: _scan_source_unit(src, sm) for src in compile_candidates}
+    top_info = infos[top_file]
+
+    if top_name is None:
+        if len(top_info.instantiable_units) != 1:
+            raise ValueError(
+                f"could not infer unique top from {top_file}; found "
+                f"{top_info.instantiable_units or 'no instantiable units'}"
+            )
+        top_name = top_info.instantiable_units[0]
+    elif top_name not in top_info.instantiable_units:
+        raise ValueError(
+            f"top {top_name!r} not declared in {top_file}; found {top_info.instantiable_units}"
+        )
+
+    units_by_name: dict[str, list[_SourceUnitInfo]] = {}
+    packages_by_name: dict[str, list[_SourceUnitInfo]] = {}
+    for info in infos.values():
+        for unit in info.instantiable_units:
+            units_by_name.setdefault(unit, []).append(info)
+        for pkg in info.packages:
+            packages_by_name.setdefault(pkg, []).append(info)
+
+    def _providers(
+        index: dict[str, list[_SourceUnitInfo]],
+        name: str,
+        *,
+        kind: str,
+    ) -> list[_SourceUnitInfo]:
+        providers = index.get(name, [])
+        uniq = list({info.path: info for info in providers}.values())
+        if len(uniq) <= 1:
+            return uniq
+        if kind == "instantiable unit" and name == top_name:
+            return [top_info]
+        choices = ", ".join(str(info.path.relative_to(scan_root)) for info in uniq)
+        raise ValueError(f"ambiguous {kind} {name!r} under {scan_root}: {choices}")
+
+    ordered_sources: list[Path] = []
+    seen_paths: set[Path] = set()
+
+    def _visit(info: _SourceUnitInfo) -> None:
+        if info.path in seen_paths:
+            return
+        seen_paths.add(info.path)
+
+        for pkg in info.package_refs:
+            for dep in _providers(packages_by_name, pkg, kind="package"):
+                _visit(dep)
+
+        for unit in info.instantiations:
+            for dep in _providers(units_by_name, unit, kind="instantiable unit"):
+                if dep.path != info.path:
+                    _visit(dep)
+
+        ordered_sources.append(info.path)
+
+    _visit(top_info)
+    return DiscoveredSources(
+        top_file=top_file,
+        top_name=top_name,
+        scan_root=scan_root,
+        source_files=ordered_sources,
+        include_dirs=include_dirs,
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -669,9 +862,20 @@ def elaborate(
     project_id: str,
     project_name: str | None = None,
     project_root: Path | None = None,
+    include_dirs: Iterable[Path] | None = None,
 ) -> ElaboratedProject:
     """Parse + elaborate `sources` with `top` as the top module."""
     sources = [Path(p).resolve() for p in sources]
+    include_dirs = sorted(
+        {
+            Path(p).resolve()
+            for p in (
+                include_dirs
+                if include_dirs is not None
+                else {src.parent for src in sources}
+            )
+        }
+    )
     project_root = (
         Path.cwd().resolve() if project_root is None else Path(project_root).resolve()
     )
@@ -679,9 +883,17 @@ def elaborate(
 
     opts = pyslang.CompilationOptions()
     opts.topModules = {top}
+    # Real-world RTL frequently forward-references internal signals before
+    # their declaration later in the module body; allow that style so
+    # autodiscovery can elaborate existing codebases without a hand-edited
+    # compatibility manifest.
+    opts.flags |= pyslang.CompilationFlags.AllowUseBeforeDeclare
     comp = pyslang.Compilation(pyslang.Bag([opts]))
+    sm = pyslang.SourceManager()
+    for inc in include_dirs:
+        sm.addUserDirectories(str(inc))
     for src in sources:
-        comp.addSyntaxTree(pyslang.SyntaxTree.fromFile(str(src)))
+        comp.addSyntaxTree(pyslang.SyntaxTree.fromFile(str(src), sm))
 
     # Force diagnostics (errors bubble up loudly; warnings captured but non-fatal)
     diags = comp.getAllDiagnostics()

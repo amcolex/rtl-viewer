@@ -24,6 +24,7 @@ import {
 import { InstanceNode } from "./InstanceNode";
 import { BoundaryPortNode } from "./BoundaryPortNode";
 import { LogicRegionNode } from "./LogicRegionNode";
+import { ElkEdge } from "./ElkEdge";
 import {
   layoutScope,
   type LayoutedNode,
@@ -36,6 +37,10 @@ const nodeTypes = {
   instance: InstanceNode,
   boundary: BoundaryPortNode,
   "logic-region": LogicRegionNode,
+};
+
+const edgeTypes = {
+  elk: ElkEdge,
 };
 
 // Visual weighting per net class — clocks and resets fade into the background
@@ -157,7 +162,7 @@ function CanvasInner() {
           target: e.target,
           sourceHandle: e.sourceHandle,
           targetHandle: e.targetHandle,
-          type: "smoothstep",
+          type: "elk",
           data: e.data,
           className: `rtl-edge rtl-edge-${e.data.classification}${isHot ? " rtl-edge-hot" : ""}`,
           style: {
@@ -166,15 +171,14 @@ function CanvasInner() {
             strokeDasharray: isHot ? undefined : base.strokeDasharray,
             opacity: selected && !isHot ? 0.3 : 1,
           },
-          // Small arrowhead so direction is unambiguous. Tint matches edge
-          // class so clock/reset arrows don't scream against the muted line.
+          // Arrowheads are useful in dense RTL graphs as long as they follow the
+          // real ELK-routed orthogonal path.
           markerEnd: {
             type: MarkerType.ArrowClosed,
-            width: 12,
-            height: 12,
+            width: isHot ? 12 : 10,
+            height: isHot ? 12 : 10,
             color: strokeColor,
           },
-          pathOptions: { borderRadius: 6, offset: 12 },
           interactionWidth: 14,
           focusable: false,
         };
@@ -207,26 +211,43 @@ function CanvasInner() {
         nodes={xyflowNodes}
         edges={xyflowEdges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onPaneClick={onPaneClick}
         minZoom={0.15}
         maxZoom={2.5}
         proOptions={{ hideAttribution: true }}
         panOnScroll
+        panOnScrollSpeed={0.2}
         selectionOnDrag={false}
       >
-        <Background color="#1f232c" gap={20} size={1} />
+        <Background color="#c7cdd6" gap={20} size={1} />
         <Controls showInteractive={false} />
         <MiniMap
           pannable
           zoomable
-          nodeColor={(n) =>
-            n.type === "boundary"
-              ? "#4c5363"
-              : n.type === "logic-region"
-                ? "#574c6b"
-                : "#3a3f4c"
-          }
-          maskColor="rgba(11,13,18,0.8)"
+          nodeColor={(n) => {
+            if (n.type === "boundary") return "#94a3b8";
+            if (n.type === "logic-region") {
+              const kind = (n.data as { region?: { kind?: string } } | undefined)
+                ?.region?.kind;
+              switch (kind) {
+                case "always_ff":
+                  return "#d97706";
+                case "always_comb":
+                  return "#059669";
+                case "always_latch":
+                  return "#dc2626";
+                case "assign":
+                  return "#0284c7";
+                case "generate":
+                  return "#7c3aed";
+                default:
+                  return "#64748b";
+              }
+            }
+            return "#6366f1";
+          }}
+          maskColor="rgba(15,23,42,0.12)"
         />
       </ReactFlow>
       {placeholder}

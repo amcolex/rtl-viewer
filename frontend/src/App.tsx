@@ -63,10 +63,10 @@ export default function App() {
       <main className="relative">
         {error ? (
           <div className="absolute inset-0 flex items-center justify-center">
-            <div className="flex items-start gap-3 rounded-md border border-red-500/40 bg-red-500/5 px-4 py-3 max-w-lg">
-              <AlertCircle className="text-red-400 mt-0.5" size={18} />
+            <div className="flex items-start gap-3 rounded-md border border-red-300 bg-red-50 px-4 py-3 max-w-lg">
+              <AlertCircle className="text-red-600 mt-0.5" size={18} />
               <div className="font-mono text-[12px]">
-                <div className="font-semibold text-red-300 mb-1">
+                <div className="font-semibold text-red-700 mb-1">
                   Failed to load project
                 </div>
                 <div className="text-[var(--color-text-muted)]">{error}</div>

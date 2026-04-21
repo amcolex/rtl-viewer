@@ -22,7 +22,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from rtlviewer import __version__
-from rtlviewer.elab import ElaboratedProject, elaborate, load_manifest
+from rtlviewer.elab import ElaboratedProject, discover_sources, elaborate, load_manifest
 from rtlviewer.ir import ProjectSummary, Scope
 
 
@@ -147,6 +147,7 @@ def _build_default_app() -> FastAPI:
     import os
 
     manifest = os.environ.get("RTLVIEWER_MANIFEST")
+    top_file = os.environ.get("RTLVIEWER_TOP_FILE")
     top = os.environ.get("RTLVIEWER_TOP")
     project: ElaboratedProject | None = None
     if manifest and top:
@@ -158,6 +159,24 @@ def _build_default_app() -> FastAPI:
             project_id=os.environ.get("RTLVIEWER_PROJECT_ID", top),
             project_name=os.environ.get("RTLVIEWER_PROJECT_NAME", top),
             project_root=root,
+        )
+    elif top_file:
+        top_path = Path(top_file).resolve()
+        discovered = discover_sources(
+            top_path,
+            top_name=top,
+            scan_root=os.environ.get("RTLVIEWER_SCAN_ROOT"),
+        )
+        root = Path(
+            os.environ.get("RTLVIEWER_ROOT", discovered.scan_root.parent)
+        ).resolve()
+        project = elaborate(
+            discovered.source_files,
+            top=discovered.top_name,
+            project_id=os.environ.get("RTLVIEWER_PROJECT_ID", discovered.top_name),
+            project_name=os.environ.get("RTLVIEWER_PROJECT_NAME", discovered.top_name),
+            project_root=root,
+            include_dirs=discovered.include_dirs,
         )
     return create_app(project)
 

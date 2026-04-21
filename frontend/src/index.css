@@ -2,45 +2,82 @@
 @import "@xyflow/react/dist/style.css";
 
 /*
- * RTL Viewer global styles.
+ * RTL Viewer global styles — light theme.
+ *
+ * Design goals:
+ *   - Legible on a normal office monitor, no squinting. Background is a very
+ *     light slate so white nodes have enough contrast to stand out, but the
+ *     grid doesn't feel clinical.
+ *   - Color-code node kinds (module / always_ff / always_comb / always_latch
+ *     / assign / generate / boundary) with both a soft header tint and a
+ *     bolder left stripe, so the diagram communicates structure at a glance
+ *     even before you read any label.
+ *   - Edge palette is high-contrast for data, low-contrast for clock/reset
+ *     so the data-flow story dominates; selection promotes everything
+ *     incident to the selected node to a warm orange "hot" color.
  *
  * Deterministic rendering (design.md §12):
  *   - `.no-anim` class disables all transitions/animations — set on <html>
  *     when running under Playwright so snapshots are stable.
  *   - No remote fonts. Typography stack is system sans/mono only (bundled
- *     Inter arrives in a later milestone; for M0 system fonts suffice).
+ *     Inter will arrive in a later milestone).
  */
 
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", "Consolas", monospace;
 
-  --color-surface:        #0b0d12;
-  --color-surface-raised: #13161d;
-  --color-surface-sunken: #070809;
-  --color-border:         #242832;
-  --color-border-strong:  #3a3f4c;
-  --color-text:           #d9dde6;
-  --color-text-muted:     #8a93a3;
-  --color-text-dim:       #5b6370;
-  --color-accent:         #8b5cf6;
-  --color-accent-soft:    rgba(139, 92, 246, 0.14);
-  --color-port-in:        #60a5fa;
-  --color-port-out:       #f59e0b;
-  --color-port-inout:     #a78bfa;
+  /* Surface / chrome ------------------------------------------------------- */
+  --color-surface:          #f8fafc; /* canvas background (slate-50) */
+  --color-surface-raised:   #ffffff; /* node background */
+  --color-surface-sunken:   #eef1f5; /* header, sidebar */
+  --color-border:           #d8dde3;
+  --color-border-strong:    #9aa3ad;
+  --color-text:             #1b2029;
+  --color-text-muted:       #4b5563;
+  --color-text-dim:         #7a8391;
 
-  /* Edge palette per net class. Clock / reset are intentionally low contrast
-     so the data flow dominates. */
-  --color-edge-data:      #8b94a3;
-  --color-edge-control:   #b8bdc8;
-  --color-edge-clock:     #535866;
-  --color-edge-reset:     #6b4040;
-  --color-edge-hot:       #f59e0b;
+  --color-accent:           #6366f1; /* indigo-500 */
+  --color-accent-soft:      rgba(99, 102, 241, 0.12);
 
-  /* Logic-region tint: cooler purple so inline RTL blocks read as "inline
-     logic" rather than instantiated modules. */
-  --color-logic-accent:   #a78bfa;
-  --color-logic-border:   #4a3f66;
+  /* Port dots: still direction-coded so you can read connectivity without
+     hunting for an arrow. */
+  --color-port-in:          #2563eb; /* blue-600  */
+  --color-port-out:         #d97706; /* amber-600 */
+  --color-port-inout:       #7c3aed; /* violet-600 */
+
+  /* Edges. Data pops, clock & reset fade back. */
+  --color-edge-data:        #334155; /* slate-700 */
+  --color-edge-control:     #0f172a; /* slate-900 */
+  --color-edge-clock:       #94a3b8; /* slate-400 */
+  --color-edge-reset:       #b45309; /* amber-700, faded */
+  --color-edge-hot:         #ea580c; /* orange-600 — selection */
+
+  /* Node-kind palette ----------------------------------------------------- */
+  /* Each kind gets a stripe color (bold) + a bg color (soft header tint).  */
+  --color-kind-module:      #6366f1; /* indigo */
+  --color-kind-module-bg:   #eef2ff;
+
+  --color-kind-always-ff:   #d97706; /* amber — flip-flop */
+  --color-kind-always-ff-bg:#fef3c7;
+
+  --color-kind-always-comb: #059669; /* emerald — combinational */
+  --color-kind-always-comb-bg:#d1fae5;
+
+  --color-kind-always-latch:#dc2626; /* red — latches are usually a bug */
+  --color-kind-always-latch-bg:#fee2e2;
+
+  --color-kind-assign:      #0284c7; /* sky — continuous wire */
+  --color-kind-assign-bg:   #e0f2fe;
+
+  --color-kind-generate:    #7c3aed; /* violet — structural */
+  --color-kind-generate-bg: #ede9fe;
+
+  --color-kind-initial:     #64748b; /* slate — sim only, rarely seen */
+  --color-kind-initial-bg:  #f1f5f9;
+
+  --color-kind-boundary:    #475569; /* slate-600 */
+  --color-kind-boundary-bg: #e2e8f0;
 }
 
 html,
@@ -74,14 +111,14 @@ html.no-anim *::after {
   caret-color: transparent !important;
 }
 
-/* xyflow overrides to fit the dark surface. */
+/* xyflow overrides for the light surface. */
 .react-flow__background {
   background-color: var(--color-surface) !important;
 }
 .react-flow__controls {
   background: var(--color-surface-raised) !important;
   border: 1px solid var(--color-border) !important;
-  box-shadow: none !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05) !important;
 }
 .react-flow__controls-button {
   background: var(--color-surface-raised) !important;
@@ -95,12 +132,22 @@ html.no-anim *::after {
 .react-flow__minimap {
   background: var(--color-surface-raised) !important;
   border: 1px solid var(--color-border) !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05) !important;
 }
 .react-flow__handle {
   border-radius: 2px !important;
   width: 8px !important;
   height: 8px !important;
-  border: 1px solid var(--color-surface) !important;
+  border: 1px solid var(--color-surface-raised) !important;
+}
+
+/* Port handles still exist so edges/connectivity have stable anchors, but the
+   dots themselves add visual noise in a dense RTL canvas. Keep them in the DOM
+   and make them invisible/non-interactive. */
+.rtl-port-handle {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  box-shadow: none !important;
 }
 
 /* Edge classes. The stroke and width are set inline per-edge via xyflow's
@@ -113,22 +160,87 @@ html.no-anim *::after {
 .react-flow__edge.rtl-edge:hover .react-flow__edge-path {
   stroke: var(--color-edge-hot) !important;
   stroke-dasharray: none !important;
-  filter: drop-shadow(0 0 2px rgba(245, 158, 11, 0.3));
-}
-.react-flow__edge.rtl-edge-clock .react-flow__edge-path,
-.react-flow__edge.rtl-edge-reset .react-flow__edge-path {
-  /* Already styled inline; this just keeps dasharray visible on hover reset. */
+  filter: drop-shadow(0 0 2px rgba(234, 88, 12, 0.4));
 }
 .react-flow__edge.rtl-edge-hot .react-flow__edge-path {
-  filter: drop-shadow(0 0 2px rgba(245, 158, 11, 0.35));
+  filter: drop-shadow(0 0 2px rgba(234, 88, 12, 0.4));
 }
 
-/* LogicRegion nodes — dashed border + subtle purple tint to tell them apart
-   from solid-bordered InstanceNodes. */
-.rtl-logic-region {
-  background: linear-gradient(
-    180deg,
-    rgba(167, 139, 250, 0.04) 0%,
-    var(--color-surface-raised) 60%
-  );
+/* ---------------------------------------------------------------------------
+ * Node kind classes — every node gets one of these so its stripe + header
+ * tint communicates the kind. Usage: set `rtl-node rtl-kind-<kind>` on the
+ * root, and use `.rtl-node-header` / `.rtl-node-stripe` inside.
+ * ---------------------------------------------------------------------------
+ */
+.rtl-node {
+  background: var(--color-surface-raised);
+  border-radius: 6px;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.06),
+    0 2px 8px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+  position: relative;
+}
+.rtl-node-stripe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--rtl-kind-color, var(--color-border-strong));
+}
+.rtl-node-header {
+  background: var(--rtl-kind-bg, var(--color-surface-sunken));
+  border-bottom: 1px solid var(--color-border);
+}
+.rtl-node-header .rtl-kind-chip {
+  color: var(--rtl-kind-color, var(--color-text-muted));
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* Per-kind bindings. Each sets --rtl-kind-color / --rtl-kind-bg so the
+   generic `.rtl-node-*` rules above pick them up. */
+.rtl-kind-module {
+  --rtl-kind-color: var(--color-kind-module);
+  --rtl-kind-bg:    var(--color-kind-module-bg);
+}
+.rtl-kind-always_ff {
+  --rtl-kind-color: var(--color-kind-always-ff);
+  --rtl-kind-bg:    var(--color-kind-always-ff-bg);
+}
+.rtl-kind-always_comb {
+  --rtl-kind-color: var(--color-kind-always-comb);
+  --rtl-kind-bg:    var(--color-kind-always-comb-bg);
+}
+.rtl-kind-always_latch {
+  --rtl-kind-color: var(--color-kind-always-latch);
+  --rtl-kind-bg:    var(--color-kind-always-latch-bg);
+}
+.rtl-kind-always {
+  --rtl-kind-color: var(--color-kind-always-ff);
+  --rtl-kind-bg:    var(--color-kind-always-ff-bg);
+}
+.rtl-kind-assign {
+  --rtl-kind-color: var(--color-kind-assign);
+  --rtl-kind-bg:    var(--color-kind-assign-bg);
+}
+.rtl-kind-generate {
+  --rtl-kind-color: var(--color-kind-generate);
+  --rtl-kind-bg:    var(--color-kind-generate-bg);
+}
+.rtl-kind-initial,
+.rtl-kind-final {
+  --rtl-kind-color: var(--color-kind-initial);
+  --rtl-kind-bg:    var(--color-kind-initial-bg);
+}
+.rtl-kind-boundary {
+  --rtl-kind-color: var(--color-kind-boundary);
+  --rtl-kind-bg:    var(--color-kind-boundary-bg);
+}
+
+/* Selection ring — applied alongside a kind class. */
+.rtl-node-selected {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
 }
