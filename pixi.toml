@@ -1,0 +1,108 @@
+[workspace]
+name = "rtl-viewer"
+version = "0.1.0"
+description = "Open-source, vendor-agnostic SystemVerilog/RTL viewer"
+authors = []
+channels = ["conda-forge"]
+platforms = ["osx-arm64", "osx-64", "linux-64"]
+license = "Apache-2.0"
+
+# ----------------------------------------------------------------------------
+# Native / system dependencies (conda-forge). These are what make pixi uniquely
+# well-suited for this project: Python, Node, and native HDL tools in one lock.
+# ----------------------------------------------------------------------------
+[dependencies]
+python    = ">=3.12,<3.13"
+nodejs    = ">=20,<21"
+pnpm      = ">=9"
+verilator = ">=5.020"
+git       = "*"
+
+# yosys is available on conda-forge for linux-64 and osx-64, but NOT osx-arm64
+# as of 2026-04. On Apple Silicon developers should install it via
+# `brew install yosys`; `pixi run doctor` will surface whether it's on PATH.
+[target.linux-64.dependencies]
+yosys = ">=0.40"
+
+[target.osx-64.dependencies]
+yosys = ">=0.40"
+
+# ----------------------------------------------------------------------------
+# Python runtime deps (PyPI — for pyslang which isn't on conda-forge yet, and
+# for web-framework packages we want pinned tightly).
+# ----------------------------------------------------------------------------
+[pypi-dependencies]
+pyslang   = ">=10.0"
+fastapi   = ">=0.115"
+uvicorn   = { version = ">=0.30", extras = ["standard"] }
+pydantic  = ">=2.8"
+httpx     = ">=0.27"
+typer     = ">=0.12"
+rich      = ">=13"
+# Install the backend package in editable mode so `rtlviewer` CLI is on PATH.
+rtlviewer = { path = "backend", editable = true }
+
+# ----------------------------------------------------------------------------
+# Dev feature: everything we only need when developing / testing the project.
+# ----------------------------------------------------------------------------
+[feature.dev.dependencies]
+ruff = ">=0.6"
+
+[feature.dev.pypi-dependencies]
+pytest             = ">=8"
+pytest-asyncio     = ">=0.23"
+pytest-playwright  = ">=0.5"
+playwright         = ">=1.46"
+syrupy             = ">=4.7"
+hypothesis         = ">=6.110"
+pillow             = ">=10"
+
+# ----------------------------------------------------------------------------
+# Environments. `default` is what contributors get with `pixi install`.
+# ----------------------------------------------------------------------------
+[environments]
+default = { features = ["dev"], solve-group = "default" }
+
+# ----------------------------------------------------------------------------
+# Tasks — all interaction with the project goes through `pixi run <task>`.
+# Organized roughly: env checks → dev loop → tests → CI.
+# ----------------------------------------------------------------------------
+[tasks]
+# Env sanity
+doctor = "python -m rtlviewer.cli doctor"
+
+# Frontend lifecycle (will be wired after frontend is scaffolded)
+install-fe = { cmd = "pnpm install", cwd = "frontend" }
+dev-fe     = { cmd = "pnpm dev",     cwd = "frontend", depends-on = ["install-fe"] }
+build-fe   = { cmd = "pnpm build",   cwd = "frontend", depends-on = ["install-fe"] }
+
+# Backend lifecycle
+dev-be = "uvicorn rtlviewer.server.app:app --reload --port 8765 --log-level info"
+
+# Combined dev server
+dev = { depends-on = ["dev-fe", "dev-be"] }
+
+# Elaborate the hello_world fixture via pyslang (standalone sanity check that
+# does not require the frontend or backend server to be built yet).
+elab-hello = "python -m rtlviewer.testkit.elab_smoke examples/hello_world/hello_top.f --top hello_top"
+
+# Tests
+test-be        = "pytest backend/tests"
+test-fe        = { cmd = "pnpm test", cwd = "frontend" }
+test-stories   = { cmd = "pnpm test-storybook", cwd = "frontend" }
+test-audit     = "pytest tests/audit"
+test-visual    = "pytest tests/visual"
+test           = { depends-on = ["test-be", "test-fe"] }
+
+# Linting / formatting
+lint-be = "ruff check backend"
+lint-fe = { cmd = "pnpm lint", cwd = "frontend" }
+lint    = { depends-on = ["lint-be", "lint-fe"] }
+fmt     = "ruff format backend"
+
+# Agent visual-dev loop
+visual        = "python -m rtlviewer.testkit.visual_loop"
+visual-update = "python -m rtlviewer.testkit.visual_loop --update"
+
+# What CI runs
+ci = { depends-on = ["lint", "test", "build-fe"] }

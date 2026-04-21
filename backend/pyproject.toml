@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "rtlviewer"
+version = "0.1.0"
+description = "Open-source, vendor-agnostic SystemVerilog/RTL viewer"
+readme = "../README.md"
+requires-python = ">=3.12,<3.13"
+license = { text = "Apache-2.0" }
+authors = []
+# Runtime deps are declared in the root `pixi.toml`; this list is kept minimal
+# so the package can still be pip-installed in non-pixi environments.
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "pydantic>=2.8",
+    "typer>=0.12",
+    "rich>=13",
+    "pyslang>=10.0",
+]
+
+[project.scripts]
+rtlviewer = "rtlviewer.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["rtlviewer"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+ignore = ["E501"]  # long lines occasionally unavoidable in SV snippets
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

@@ -1,0 +1,40 @@
+# Pixi
+# We DO commit `pixi.toml` and `pixi.lock` — that's how we pin the toolchain.
+# We do NOT commit the resolved environment directory.
+.pixi/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Node / pnpm (frontend lands in M0; .gitignore entries pre-staged)
+node_modules/
+dist/
+build/
+.vite/
+coverage/
+.turbo/
+
+# Storybook / Playwright artifacts
+storybook-static/
+playwright-report/
+test-results/
+tests/visual/__screenshots__/__diff_output__/
+
+# Editor / OS
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Logs
+*.log
