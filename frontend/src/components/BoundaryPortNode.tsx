@@ -18,13 +18,20 @@ export interface BoundaryPortNodeData extends Record<string, unknown> {
   height: number;
   bitWidth: number | null;
   side: "input" | "output";
+  handleId: string;
+  isBundle: boolean;
+  memberCount: number;
+  memberNames: string[];
 }
 
 const BoundaryPortNodeInner = ({ data, selected }: NodeProps) => {
-  const { portName, portType, width, height, bitWidth, side } =
+  const { portName, portType, width, height, bitWidth, side, handleId, isBundle, memberCount, memberNames } =
     data as BoundaryPortNodeData;
   const isInput = side === "input";
   const handleColor = isInput ? "var(--color-port-in)" : "var(--color-port-out)";
+  const title = isBundle
+    ? `${portName}\n${memberNames.join("\n")}`
+    : `${portName} : ${portType}${bitWidth ? ` [${bitWidth}b]` : ""}`;
 
   return (
     <div
@@ -36,9 +43,10 @@ const BoundaryPortNodeInner = ({ data, selected }: NodeProps) => {
         selected && "rtl-node-selected",
       )}
       style={{ width, height }}
-      title={`${portName} : ${portType}${bitWidth ? ` [${bitWidth}b]` : ""}`}
+      title={title}
       data-testid={`boundary-port-${portName}`}
       data-boundary-side={side}
+      data-boundary-bundle={isBundle ? "1" : "0"}
     >
       {isInput ? (
         <>
@@ -46,10 +54,10 @@ const BoundaryPortNodeInner = ({ data, selected }: NodeProps) => {
             {portName}
           </span>
           <span className="text-[var(--color-text-dim)] italic truncate">
-            {portType}
+            {isBundle ? `${memberCount} sig` : portType}
           </span>
           <Handle
-            id={portName}
+            id={handleId}
             type="source"
             position={Position.Right}
             style={{ top: "50%", backgroundColor: handleColor, opacity: 0.95 }}
@@ -59,13 +67,13 @@ const BoundaryPortNodeInner = ({ data, selected }: NodeProps) => {
       ) : (
         <>
           <span className="text-[var(--color-text-dim)] italic truncate text-right">
-            {portType}
+            {isBundle ? `${memberCount} sig` : portType}
           </span>
           <span className="text-[var(--color-text)] shrink-0 font-semibold">
             {portName}
           </span>
           <Handle
-            id={portName}
+            id={handleId}
             type="target"
             position={Position.Left}
             style={{ top: "50%", backgroundColor: handleColor, opacity: 0.95 }}

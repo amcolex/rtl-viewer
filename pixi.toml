@@ -85,6 +85,13 @@ dev-be = "rtlviewer serve --manifest examples/hello_world/hello_top.f --top hell
 # backend + frontend in parallel with a shared lifecycle and prefixed logs.
 dev = "bash scripts/dev.sh"
 
+# Bundle a design into a single self-contained HTML file. Builds the frontend
+# first, then runs `rtlviewer export` to inline both the bundled JS/CSS and a
+# precomputed snapshot of every scope. Pass any `rtlviewer export` flags
+# after `--`, e.g.:
+#     pixi run export -- --top-file /path/to/top.sv --out top.html
+export = { cmd = "rtlviewer export", depends-on = ["build-fe"] }
+
 # Visual-dev loop: take a screenshot of the running viewer. Requires `pixi run dev`
 # to be active in another terminal. See backend/rtlviewer/testkit/screenshot.py.
 screenshot = "python -m rtlviewer.testkit.screenshot"

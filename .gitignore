@@ -39,3 +39,6 @@ tests/visual/__screenshots__/__diff_output__/
 
 # Logs
 *.log
+
+# Generated static-export bundles (`pixi run export`)
+/*.html

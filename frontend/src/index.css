@@ -199,6 +199,149 @@ html.no-anim *::after {
   letter-spacing: 0.02em;
 }
 
+.rtl-global-badge {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  padding: 1px 6px;
+  font-size: 9px;
+  line-height: 1.3;
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.rtl-global-badge-clock {
+  background: #e0ecff;
+  color: #1d4ed8;
+  border-color: #bfdbfe;
+}
+
+.rtl-global-badge-reset {
+  background: #ffedd5;
+  color: #b45309;
+  border-color: #fed7aa;
+}
+
+.rtl-global-legend {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  z-index: 5;
+  max-width: 260px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(6px);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.06),
+    0 8px 20px rgba(15, 23, 42, 0.08);
+  padding: 8px 10px;
+}
+
+.rtl-global-legend-title {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--color-text);
+  text-transform: uppercase;
+}
+
+.rtl-global-legend-section + .rtl-global-legend-section {
+  margin-top: 8px;
+}
+
+.rtl-global-legend-label {
+  margin-top: 4px;
+  margin-bottom: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--color-text-muted);
+}
+
+.rtl-global-legend-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rtl-global-legend-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  padding: 2px 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.rtl-global-legend-item-clock {
+  background: #e0ecff;
+  color: #1d4ed8;
+  border-color: #bfdbfe;
+}
+
+.rtl-global-legend-item-reset {
+  background: #ffedd5;
+  color: #b45309;
+  border-color: #fed7aa;
+}
+
+.rtl-global-legend-item-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rtl-global-legend-item-count {
+  flex-shrink: 0;
+  opacity: 0.8;
+}
+
+.rtl-bus-port-group {
+  gap: 2px;
+}
+
+.rtl-bus-marker {
+  width: 2px;
+  align-self: stretch;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-accent) 62%, white 38%);
+  opacity: 0.55;
+}
+
+.rtl-bus-marker-left {
+  margin-right: 5px;
+}
+
+.rtl-bus-marker-right {
+  margin-left: 5px;
+}
+
+.rtl-bus-port-members {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+}
+
+.rtl-bus-port-member {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.15;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
 /* Per-kind bindings. Each sets --rtl-kind-color / --rtl-kind-bg so the
    generic `.rtl-node-*` rules above pick them up. */
 .rtl-kind-module {

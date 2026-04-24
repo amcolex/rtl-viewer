@@ -18,7 +18,7 @@ from rich.console import Console
 from rich.table import Table
 
 from rtlviewer import __version__
-from rtlviewer.elab import discover_sources
+from rtlviewer.elab import discover_sources, elaborate, load_manifest
 
 app = typer.Typer(
     name="rtlviewer",
@@ -168,6 +168,106 @@ def serve(
         reload=reload,
         log_level="info",
     )
+
+
+@app.command()
+def export(
+    out: Path = typer.Option(
+        ...,
+        "--out",
+        "-o",
+        help="Output HTML file (single, self-contained)",
+    ),
+    manifest: Path | None = typer.Option(
+        None,
+        "--manifest",
+        "-f",
+        exists=True,
+        readable=True,
+        help="Verilog filelist (.f) to load",
+    ),
+    top_file: Path | None = typer.Option(
+        None,
+        "--top-file",
+        exists=True,
+        readable=True,
+        help="Top SV file; recursively auto-discovers sources under its directory tree",
+    ),
+    top: str | None = typer.Option(None, "--top", help="Name of the top module"),
+    scan_root: Path | None = typer.Option(
+        None,
+        "--scan-root",
+        help="Directory to recursively search when using --top-file (defaults to top-file parent)",
+    ),
+    project_root: Path | None = typer.Option(
+        None, "--root", help="Project root (defaults to scan-root parent or manifest parent's parent)"
+    ),
+    include_sources: bool = typer.Option(
+        True,
+        "--sources/--no-sources",
+        help="Inline source files in the bundle (lets future source-viewer panels work offline)",
+    ),
+    frontend_dist: Path | None = typer.Option(
+        None,
+        "--frontend-dist",
+        help="Path to the built frontend (defaults to ./frontend/dist relative to repo root)",
+    ),
+) -> None:
+    """Bundle an elaborated design + the viewer frontend into one self-contained HTML file."""
+    from rtlviewer.static_export import write_html
+
+    if (manifest is None) == (top_file is None):
+        raise typer.BadParameter("provide exactly one of --manifest or --top-file")
+
+    if manifest is not None:
+        manifest = manifest.resolve()
+        if top is None:
+            raise typer.BadParameter("--top is required with --manifest")
+        root = (project_root or manifest.parent.parent).resolve()
+        sources = load_manifest(manifest)
+        project = elaborate(
+            sources,
+            top=top,
+            project_id=top,
+            project_name=top,
+            project_root=root,
+        )
+    else:
+        assert top_file is not None
+        top_file = top_file.resolve()
+        discovered = discover_sources(top_file, top_name=top, scan_root=scan_root)
+        root = (project_root or discovered.scan_root.parent).resolve()
+        project = elaborate(
+            discovered.source_files,
+            top=discovered.top_name,
+            project_id=discovered.top_name,
+            project_name=discovered.top_name,
+            project_root=root,
+            include_dirs=discovered.include_dirs,
+        )
+
+    # Resolve frontend dist relative to the repo if not given.
+    if frontend_dist is None:
+        repo_guess = Path(__file__).resolve().parent.parent.parent  # backend/rtlviewer/cli.py -> repo root
+        frontend_dist = repo_guess / "frontend" / "dist"
+
+    console.print(f"[bold]rtlviewer[/bold] exporting [cyan]{project.top_name}[/cyan] -> [cyan]{out}[/cyan]")
+    size_bytes = write_html(
+        project,
+        out,
+        frontend_dist=frontend_dist,
+        include_sources=include_sources,
+    )
+
+    def _human(n: int) -> str:
+        for unit in ("B", "KB", "MB", "GB"):
+            if n < 1024 or unit == "GB":
+                return f"{n:.1f} {unit}" if unit != "B" else f"{n} {unit}"
+            n /= 1024  # type: ignore[assignment]
+        return f"{n} B"
+
+    console.print(f"  written: [green]{out}[/green]  ({_human(size_bytes)})")
+    console.print(f"  open: file://{Path(out).resolve()}")
 
 
 if __name__ == "__main__":

@@ -181,7 +181,7 @@ default browser via `webbrowser.open`.
 ### 2.4 The "it just worked" story
 
 ```
-$ rtlviewer ~/git/paboulink-rtl/rtl/modem_top.sv
+$ rtlviewer ~/git/example-rtl/rtl/modem_top.sv
 [rtlviewer] discovered 105 source files across 16 directories
 [rtlviewer] elaborating with slang 10.0 … done (1.8s)
 [rtlviewer] found top: modem_top (105 instances, 312 logic regions)

@@ -14,11 +14,15 @@ import { create } from "zustand";
 import { getProject, getScope } from "@/api/client";
 import type { ProjectSummary, Scope } from "@/api/types";
 
+export type EdgeViewMode = "signals" | "buses";
+
 interface ViewerState {
   project: ProjectSummary | null;
   scopePath: string[];
   scope: Scope | null;
   selected: string | null;
+  hoveredNetId: string | null;
+  edgeViewMode: EdgeViewMode;
   loading: boolean;
   error: string | null;
 
@@ -27,6 +31,8 @@ interface ViewerState {
   descend: (instanceName: string) => Promise<void>;
   ascendTo: (depth: number) => Promise<void>;
   select: (id: string | null) => void;
+  setHoveredNetId: (id: string | null) => void;
+  setEdgeViewMode: (mode: EdgeViewMode) => void;
 }
 
 export const useViewer = create<ViewerState>((set, get) => ({
@@ -34,6 +40,8 @@ export const useViewer = create<ViewerState>((set, get) => ({
   scopePath: [],
   scope: null,
   selected: null,
+  hoveredNetId: null,
+  edgeViewMode: "buses",
   loading: false,
   error: null,
 
@@ -72,5 +80,14 @@ export const useViewer = create<ViewerState>((set, get) => ({
 
   select(id) {
     set({ selected: id });
+  },
+
+  setHoveredNetId(id) {
+    if (get().hoveredNetId === id) return;
+    set({ hoveredNetId: id });
+  },
+
+  setEdgeViewMode(mode) {
+    set({ edgeViewMode: mode });
   },
 }));

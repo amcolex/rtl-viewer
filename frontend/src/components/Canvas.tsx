@@ -29,6 +29,8 @@ import {
   layoutScope,
   type LayoutedNode,
   type LayoutedEdge,
+  type LayoutedGlobalLegend,
+  legendLabelForGlobalSignal,
 } from "@/layout/elk";
 import { useViewer } from "@/state/store";
 import type { NetClass } from "@/api/types";
@@ -56,9 +58,12 @@ function CanvasInner() {
   const scope = useViewer((s) => s.scope);
   const scopePath = useViewer((s) => s.scopePath);
   const selected = useViewer((s) => s.selected);
+  const hoveredNetId = useViewer((s) => s.hoveredNetId);
+  const edgeViewMode = useViewer((s) => s.edgeViewMode);
   const selectFn = useViewer((s) => s.select);
   const [nodes, setNodes] = useState<LayoutedNode[]>([]);
   const [edges, setEdges] = useState<LayoutedEdge[]>([]);
+  const [globalLegend, setGlobalLegend] = useState<LayoutedGlobalLegend>({ clocks: [], resets: [] });
   const [ready, setReady] = useState(false);
   const { fitView } = useReactFlow();
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -69,13 +74,19 @@ function CanvasInner() {
     if (!scope) {
       setNodes([]);
       setEdges([]);
+      setGlobalLegend({ clocks: [], resets: [] });
       return;
     }
     (async () => {
-      const { nodes: laidNodes, edges: laidEdges } = await layoutScope(scope);
+      const {
+        nodes: laidNodes,
+        edges: laidEdges,
+        globalLegend: laidLegend,
+      } = await layoutScope(scope, edgeViewMode);
       if (cancelled) return;
       setNodes(laidNodes);
       setEdges(laidEdges);
+      setGlobalLegend(laidLegend);
       requestAnimationFrame(() => {
         // Two RAFs + generous maxZoom so small scopes still fill the viewport
         // rather than being clamped to ReactFlow's default zoom ceiling.
@@ -92,7 +103,7 @@ function CanvasInner() {
     return () => {
       cancelled = true;
     };
-  }, [scope, fitView]);
+  }, [scope, edgeViewMode, fitView]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -137,25 +148,49 @@ function CanvasInner() {
     [nodes],
   );
 
-  // Compute the set of edges currently incident to the selected node so we can
-  // highlight them. Selection drives not just the edge stroke but also its
-  // z-order (highlighted on top) via SVG DOM ordering.
-  const selectedEdgeIds = useMemo(() => {
-    if (!selected) return new Set<string>();
-    const s = new Set<string>();
-    for (const e of edges) {
-      if (e.source === selected || e.target === selected) s.add(e.id);
+  // Edges to highlight: those incident to the selected node, plus all
+  // segments of the currently-hovered net (so a fan-out lights up as one
+  // logical wire instead of just the segment under the cursor).
+  const hotEdgeIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (selected) {
+      for (const e of edges) {
+        if (e.source === selected || e.target === selected) ids.add(e.id);
+      }
     }
-    return s;
-  }, [edges, selected]);
+    if (hoveredNetId) {
+      for (const e of edges) {
+        if (e.data.netId === hoveredNetId) ids.add(e.id);
+      }
+    }
+    return ids;
+  }, [edges, selected, hoveredNetId]);
 
+  const hasFocus = !!selected || !!hoveredNetId;
   const xyflowEdges: Edge[] = useMemo(
     () =>
       edges.map((e) => {
         const base = EDGE_STYLE_BY_CLASS[e.data.classification];
-        const isHot = selectedEdgeIds.has(e.id);
-        const strokeColor = isHot ? "var(--color-edge-hot)" : base.stroke;
-        const strokeWidth = isHot ? base.strokeWidth + 0.8 : base.strokeWidth;
+        const isHot = hotEdgeIds.has(e.id);
+        const kind = e.data.render_kind;
+        const isGroup = kind === "group";
+        const isBus = kind === "bus";
+
+        // Color: groups go to accent (visually distinct from per-net flow);
+        // buses keep their classification color so the data/control palette
+        // remains the dominant grouping signal.
+        const strokeColor = isHot
+          ? "var(--color-edge-hot)"
+          : isGroup
+            ? "var(--color-accent)"
+            : base.stroke;
+
+        // Stroke widths: signal < bus < group, with a hot bump on each.
+        let strokeWidth = base.strokeWidth;
+        if (isGroup) strokeWidth = isHot ? 5.6 : 4.8;
+        else if (isBus) strokeWidth = isHot ? 3.4 : 2.6;
+        else if (isHot) strokeWidth = base.strokeWidth + 0.8;
+
         return {
           id: e.id,
           source: e.source,
@@ -164,12 +199,15 @@ function CanvasInner() {
           targetHandle: e.targetHandle,
           type: "elk",
           data: e.data,
-          className: `rtl-edge rtl-edge-${e.data.classification}${isHot ? " rtl-edge-hot" : ""}`,
+          className: `rtl-edge rtl-edge-${e.data.classification} rtl-edge-${kind}${
+            isHot ? " rtl-edge-hot" : ""
+          }`,
           style: {
             stroke: strokeColor,
             strokeWidth,
-            strokeDasharray: isHot ? undefined : base.strokeDasharray,
-            opacity: selected && !isHot ? 0.3 : 1,
+            strokeDasharray: isHot || isGroup || isBus ? undefined : base.strokeDasharray,
+            strokeOpacity: isGroup ? 0.94 : undefined,
+            opacity: hasFocus && !isHot ? 0.3 : 1,
           },
           // Arrowheads are useful in dense RTL graphs as long as they follow the
           // real ELK-routed orthogonal path.
@@ -179,11 +217,11 @@ function CanvasInner() {
             height: isHot ? 12 : 10,
             color: strokeColor,
           },
-          interactionWidth: 14,
+          interactionWidth: isGroup ? 24 : isBus ? 18 : 14,
           focusable: false,
         };
       }),
-    [edges, selected, selectedEdgeIds],
+    [edges, hasFocus, hotEdgeIds],
   );
 
   const onPaneClick = useCallback(() => {
@@ -194,6 +232,7 @@ function CanvasInner() {
   const netCount = scope?.module.nets.length ?? 0;
   const logicRegionCount = scope?.module.logic_regions?.length ?? 0;
   const instanceCount = scope?.module.instances.length ?? 0;
+  const showGlobalLegend = globalLegend.clocks.length > 0 || globalLegend.resets.length > 0;
 
   return (
     <div
@@ -250,6 +289,49 @@ function CanvasInner() {
           maskColor="rgba(15,23,42,0.12)"
         />
       </ReactFlow>
+      {showGlobalLegend && (
+        <div className="rtl-global-legend" data-testid="global-legend">
+          <div className="rtl-global-legend-title">Implicit globals</div>
+          {globalLegend.clocks.length > 0 && (
+            <div className="rtl-global-legend-section">
+              <div className="rtl-global-legend-label">Clock domains</div>
+              <div className="rtl-global-legend-list">
+                {globalLegend.clocks.map((entry) => (
+                  <div
+                    key={entry.name}
+                    className="rtl-global-legend-item rtl-global-legend-item-clock"
+                    title={`${legendLabelForGlobalSignal(entry)}\n${entry.participantCount} nodes`}
+                  >
+                    <span className="rtl-global-legend-item-name">
+                      {legendLabelForGlobalSignal(entry)}
+                    </span>
+                    <span className="rtl-global-legend-item-count">{entry.participantCount}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {globalLegend.resets.length > 0 && (
+            <div className="rtl-global-legend-section">
+              <div className="rtl-global-legend-label">Reset domains</div>
+              <div className="rtl-global-legend-list">
+                {globalLegend.resets.map((entry) => (
+                  <div
+                    key={entry.name}
+                    className="rtl-global-legend-item rtl-global-legend-item-reset"
+                    title={`${legendLabelForGlobalSignal(entry)}\n${entry.participantCount} nodes`}
+                  >
+                    <span className="rtl-global-legend-item-name">
+                      {legendLabelForGlobalSignal(entry)}
+                    </span>
+                    <span className="rtl-global-legend-item-count">{entry.participantCount}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       {placeholder}
     </div>
   );

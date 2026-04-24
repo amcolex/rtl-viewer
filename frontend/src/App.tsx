@@ -10,7 +10,9 @@ export default function App() {
   const error = useViewer((s) => s.error);
   const project = useViewer((s) => s.project);
   const scope = useViewer((s) => s.scope);
+  const edgeViewMode = useViewer((s) => s.edgeViewMode);
   const loadProject = useViewer((s) => s.loadProject);
+  const setEdgeViewMode = useViewer((s) => s.setEdgeViewMode);
 
   useEffect(() => {
     void loadProject();
@@ -42,6 +44,30 @@ export default function App() {
           )}
         </div>
         <div className="flex items-center gap-4">
+          {scope && (
+            <div className="flex items-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface-raised)] p-0.5">
+              {[
+                { id: "buses" as const, label: "BUSES" },
+                { id: "signals" as const, label: "Signals" },
+              ].map((option) => {
+                const active = edgeViewMode === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => setEdgeViewMode(option.id)}
+                    className="rounded px-2.5 py-1 font-mono text-[11px] transition-colors"
+                    style={{
+                      background: active ? "var(--color-accent)" : "transparent",
+                      color: active ? "white" : "var(--color-text-muted)",
+                    }}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {scope && <Breadcrumb />}
           {loading && (
             <span className="font-mono text-[11px] text-[var(--color-text-muted)]">

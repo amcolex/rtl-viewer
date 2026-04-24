@@ -14,39 +14,159 @@
 import { memo } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { ChevronRight, Box, Boxes } from "lucide-react";
-import type { Instance, Port } from "@/api/types";
+import type { Instance } from "@/api/types";
 import { cn } from "@/lib/cn";
+import type { GlobalSignalSummary, PortDisplayGroup } from "@/layout/elk";
+import { badgeLabelForGlobalSignals, tooltipForGlobalSignals } from "@/layout/elk";
 import { useViewer } from "@/state/store";
 
 export interface InstanceNodeData extends Record<string, unknown> {
   instance: Instance;
   width: number;
   height: number;
+  globalSignals: GlobalSignalSummary;
+  portGroups: {
+    inputs: PortDisplayGroup[];
+    outputs: PortDisplayGroup[];
+  };
 }
 
 const PORT_ROW_HEIGHT = 22;
 const HEADER_HEIGHT = 56;
 const PORT_TOP_PAD = 14;
 
-function portDotColor(p: Port): string {
-  if (p.direction === "input") return "var(--color-port-in)";
-  if (p.direction === "output") return "var(--color-port-out)";
-  return "var(--color-port-inout)";
+function portDotColor(direction: "input" | "output"): string {
+  return direction === "input" ? "var(--color-port-in)" : "var(--color-port-out)";
+}
+
+function renderPortGroup(group: PortDisplayGroup, side: "input" | "output") {
+  const handleType = side === "input" ? "target" : "source";
+  const handlePosition = side === "input" ? Position.Left : Position.Right;
+  const handleStyle =
+    side === "input"
+      ? { top: "50%", left: -4, backgroundColor: portDotColor(side), opacity: 0.95 }
+      : { top: "50%", right: -4, backgroundColor: portDotColor(side), opacity: 0.95 };
+
+  if (group.kind === "signal") {
+    return (
+      <div
+        key={group.handleId}
+        className={cn(
+          "relative flex items-center gap-1.5 text-[11px] font-mono min-w-0",
+          side === "output" && "justify-end w-full",
+        )}
+        style={{ height: PORT_ROW_HEIGHT }}
+        title={group.tooltip}
+      >
+        {side === "input" && (
+          <Handle
+            id={group.handleId}
+            type={handleType}
+            position={handlePosition}
+            style={handleStyle}
+            className={cn("rtl-port-handle !rounded-sm")}
+          />
+        )}
+        {side === "output" && group.typeLabel && (
+          <span className="truncate text-[var(--color-text-dim)] italic text-right">
+            {group.typeLabel}
+          </span>
+        )}
+        <span className="shrink-0 text-[var(--color-text)]">{group.memberNames[0]}</span>
+        {side === "input" && group.typeLabel && (
+          <span className="truncate text-[var(--color-text-dim)] italic">{group.typeLabel}</span>
+        )}
+        {side === "output" && (
+          <Handle
+            id={group.handleId}
+            type={handleType}
+            position={handlePosition}
+            style={handleStyle}
+            className={cn("rtl-port-handle !rounded-sm")}
+          />
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      key={group.handleId}
+      className={cn(
+        "rtl-bus-port-group relative flex min-w-0 items-center",
+        side === "input" ? "justify-start" : "justify-end",
+      )}
+      style={{ height: group.rowUnits * PORT_ROW_HEIGHT }}
+      title={group.tooltip}
+    >
+      {side === "input" && (
+        <Handle
+          id={group.handleId}
+          type={handleType}
+          position={handlePosition}
+          style={handleStyle}
+          className={cn("rtl-port-handle !rounded-sm")}
+        />
+      )}
+      {side === "input" && (
+        <span className="rtl-bus-marker rtl-bus-marker-left" aria-hidden="true" />
+      )}
+      <div
+        className={cn(
+          "rtl-bus-port-members",
+          side === "input" ? "items-start text-left" : "items-end text-right",
+        )}
+      >
+        {group.memberNames.map((name) => (
+          <span key={name} className="rtl-bus-port-member">
+            {name}
+          </span>
+        ))}
+      </div>
+      {side === "output" && (
+        <span className="rtl-bus-marker rtl-bus-marker-right" aria-hidden="true" />
+      )}
+      {side === "output" && (
+        <Handle
+          id={group.handleId}
+          type={handleType}
+          position={handlePosition}
+          style={handleStyle}
+          className={cn("rtl-port-handle !rounded-sm")}
+        />
+      )}
+    </div>
+  );
 }
 
 const InstanceNodeInner = ({ data, selected, id }: NodeProps) => {
-  const { instance, width, height } = data as InstanceNodeData;
+  const { instance, width, height, globalSignals, portGroups } = data as InstanceNodeData;
   const descend = useViewer((s) => s.descend);
   const selectFn = useViewer((s) => s.select);
-
-  const inputs = instance.ports.filter((p) => p.direction === "input");
-  const outputs = instance.ports.filter((p) => p.direction !== "input");
 
   const onDoubleClick = () => {
     if (!instance.is_leaf) {
       void descend(instance.name);
     }
   };
+  const badges = [
+    globalSignals.clocks.length > 0
+      ? {
+          key: "clock",
+          className: "rtl-global-badge rtl-global-badge-clock",
+          label: badgeLabelForGlobalSignals("clock", globalSignals.clocks),
+          title: tooltipForGlobalSignals("clock", globalSignals.clocks),
+        }
+      : null,
+    globalSignals.resets.length > 0
+      ? {
+          key: "reset",
+          className: "rtl-global-badge rtl-global-badge-reset",
+          label: badgeLabelForGlobalSignals("reset", globalSignals.resets),
+          title: tooltipForGlobalSignals("reset", globalSignals.resets),
+        }
+      : null,
+  ].filter((badge): badge is NonNullable<typeof badge> => badge !== null);
 
   return (
     <div
@@ -81,6 +201,15 @@ const InstanceNodeInner = ({ data, selected, id }: NodeProps) => {
             )}
           </div>
         </div>
+        {badges.length > 0 && (
+          <div className="flex flex-col items-end gap-1 shrink-0">
+            {badges.map((badge) => (
+              <div key={badge.key} className={badge.className} title={badge.title}>
+                {badge.label}
+              </div>
+            ))}
+          </div>
+        )}
         {!instance.is_leaf && (
           <button
             type="button"
@@ -106,62 +235,12 @@ const InstanceNodeInner = ({ data, selected, id }: NodeProps) => {
       >
         {/* Inputs (left half) */}
         <div className="flex-1 min-w-0 flex flex-col gap-0 pl-3 pr-1">
-          {inputs.map((p) => (
-            <div
-              key={p.name}
-              className="relative flex items-center gap-1.5 text-[11px] font-mono min-w-0"
-              style={{ height: PORT_ROW_HEIGHT }}
-              data-testid={`port-${p.name}`}
-              title={`${p.name} : ${p.type}${p.width ? ` [${p.width}b]` : ""}`}
-            >
-              <Handle
-                id={p.name}
-                type="target"
-                position={Position.Left}
-                style={{
-                  top: "50%",
-                  left: -4,
-                  backgroundColor: portDotColor(p),
-                  opacity: 0.95,
-                }}
-                className={cn("rtl-port-handle !rounded-sm")}
-              />
-              <span className="shrink-0 text-[var(--color-text)]">{p.name}</span>
-              <span className="truncate text-[var(--color-text-dim)] italic">
-                {p.type}
-              </span>
-            </div>
-          ))}
+          {portGroups.inputs.map((group) => renderPortGroup(group, "input"))}
         </div>
 
         {/* Outputs (right half) */}
         <div className="flex-1 min-w-0 flex flex-col gap-0 pr-3 pl-1 items-end">
-          {outputs.map((p) => (
-            <div
-              key={p.name}
-              className="relative flex items-center gap-1.5 text-[11px] font-mono justify-end min-w-0 w-full"
-              style={{ height: PORT_ROW_HEIGHT }}
-              data-testid={`port-${p.name}`}
-              title={`${p.name} : ${p.type}${p.width ? ` [${p.width}b]` : ""}`}
-            >
-              <span className="truncate text-[var(--color-text-dim)] italic text-right">
-                {p.type}
-              </span>
-              <span className="shrink-0 text-[var(--color-text)]">{p.name}</span>
-              <Handle
-                id={p.name}
-                type="source"
-                position={Position.Right}
-                style={{
-                  top: "50%",
-                  right: -4,
-                  backgroundColor: portDotColor(p),
-                  opacity: 0.95,
-                }}
-                className={cn("rtl-port-handle !rounded-sm")}
-              />
-            </div>
-          ))}
+          {portGroups.outputs.map((group) => renderPortGroup(group, "output"))}
         </div>
       </div>
     </div>
